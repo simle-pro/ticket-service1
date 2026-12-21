@@ -45,6 +45,9 @@ class MockBooking:
 
     # ---- helpers ---------------------------------------------------------------
     def create(self, seat_id: int = 1, hold_seconds: float = 300) -> uuid.UUID:
+        for other in self.bookings.values():
+            if other.seat_id == seat_id:
+                self._apply_expiry(other)
         b = Booking(uuid.uuid4(), seat_id, "held", _now() + timedelta(seconds=hold_seconds))
         self.bookings[b.id] = b
         self.seats[seat_id] = "held"
@@ -58,11 +61,16 @@ class MockBooking:
         self._apply_expiry(b)
         return b
 
+    def _seat_taken_by_other(self, b: Booking) -> bool:
+        return any(
+            o.id != b.id and o.seat_id == b.seat_id and o.status in ("held", "paid") for o in self.bookings.values()
+        )
+
     def _apply_expiry(self, b: Booking) -> None:
         # lazy expiration (rule 3 of booking-service)
         if b.status == "held" and b.expires_at <= _now():
             b.status = "expired"
-            if self.seats.get(b.seat_id) == "held":
+            if not self._seat_taken_by_other(b):
                 self.seats[b.seat_id] = "free"
 
     def transport(self) -> httpx.AsyncBaseTransport:
@@ -111,7 +119,10 @@ class MockBooking:
         @app.post("/internal/bookings/{booking_id}/confirm")
         async def confirm(booking_id: str, request: Request, x_team_token: str | None = Header(None)):
             check(x_team_token)
-            payment_id = str((await request.json())["payment_id"])
+            body = await request.json()
+            if not isinstance(body, dict) or not body.get("payment_id"):
+                raise HTTPException(422, "payment_id required")
+            payment_id = str(body["payment_id"])
             mock.calls.append(("confirm", booking_id))
             async with mock.lock:  # atomic, like FOR UPDATE on the booking row
                 b = find(booking_id)
@@ -127,7 +138,8 @@ class MockBooking:
                 # expired by time / expired / refunded
                 if b.status == "held":
                     b.status = "expired"
-                if mock.seats.get(b.seat_id) != "sold":
+                # free the seat only if no other active booking holds/bought it
+                if not mock._seat_taken_by_other(b):
                     mock.seats[b.seat_id] = "free"
                 return {"result": "refund_required"}
 

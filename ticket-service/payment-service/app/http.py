@@ -1,5 +1,6 @@
 """Base HTTP client: timeout on every request, every request written to outgoing_log."""
 
+import asyncio
 import time
 from typing import Any
 
@@ -25,6 +26,7 @@ class LoggedClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.total_timeout = timeout * 2  # httpx timeouts are per phase; this one limits the whole request
         self._sm = sessionmaker
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
@@ -47,8 +49,9 @@ class LoggedClient:
         row_id = await outlog.outgoing_start(self._sm, self.target, method, url, json)
         started = time.monotonic()
         try:
-            resp = await self._client.request(method, path, json=json, params=params)
-        except (httpx.HTTPError, OSError) as exc:  # timeouts, refused connections, protocol errors
+            async with asyncio.timeout(self.total_timeout):
+                resp = await self._client.request(method, path, json=json, params=params)
+        except (httpx.HTTPError, OSError, TimeoutError) as exc:  # timeouts, refused connections, protocol errors
             await outlog.outgoing_finish(
                 self._sm,
                 row_id,

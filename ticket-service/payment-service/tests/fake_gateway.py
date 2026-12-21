@@ -60,7 +60,7 @@ class FakeGateway(httpx.AsyncBaseTransport):
 
     @staticmethod
     def _dump(p: ExtPayment) -> dict:
-        return {"id": p.id, "order_id": p.order_id, "amount": p.amount, "status": p.status}
+        return {"id": p.id, "order_id": p.order_id, "amount": p.amount, "status": "refunded" if p.refunded else p.status}
 
     # --- transport ----------------------------------------------------------
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -99,6 +99,8 @@ class FakeGateway(httpx.AsyncBaseTransport):
                 return self._json(404, {"detail": "unknown payment"})
             if p.refunded:
                 return self._json(409, {"detail": "already refunded"})
+            if p.status != "succeeded":
+                return self._json(409, {"detail": "payment is not succeeded"})
             p.refunded = True
             return self._json(200, {"payment_id": pid, "status": "refunded"})
         return self._json(404, {"detail": "not found"})

@@ -16,14 +16,17 @@ from app.http import LoggedClient, UpstreamUnavailable, json_or_none
 SUCCEEDED = "succeeded"
 FAILED = "failed"
 PENDING = "pending"
+REFUNDED = "refunded"
 
 _SUCCESS_WORDS = {"succeeded", "success", "successful", "paid", "completed", "done"}
 _FAIL_WORDS = {"failed", "fail", "failure", "declined", "rejected", "error", "canceled", "cancelled", "expired"}
 
 
 def normalize_status(value: Any) -> str:
-    """Map gateway words to succeeded / failed / pending. Anything unknown is 'pending' (not final)."""
+    """Map gateway words to succeeded / failed / refunded / pending. Anything unknown is 'pending' (not final)."""
     word = str(value or "").strip().lower()
+    if word in ("refunded", "refund", "returned"):
+        return REFUNDED
     if word in _SUCCESS_WORDS:
         return SUCCEEDED
     if word in _FAIL_WORDS:
@@ -86,25 +89,27 @@ class GatewayClient(LoggedClient):
         return payment
 
     async def list_payments(self, order_id: str) -> list[ExternalPayment]:
+        """Payments of the order. Raises UpstreamUnavailable whenever the answer is not clearly understood:
+        a false 'no payments' would lead to a second charge."""
         resp = await self.request("GET", "/payments", params={"order_id": order_id})
-        if resp.status_code == 404:
-            return []
+        data = json_or_none(resp)
         if resp.status_code >= 400:
             raise UpstreamUnavailable(f"GET /payments: HTTP {resp.status_code}")
-        data = json_or_none(resp)
         if isinstance(data, dict):
             for key in ("payments", "items", "results", "data"):
                 if isinstance(data.get(key), list):
                     data = data[key]
                     break
             else:
-                data = [data]
+                data = [data]  # a single payment object
         if not isinstance(data, list):
             raise UpstreamUnavailable("GET /payments: unexpected response")
         result = []
         for item in data:
             p = _parse_payment(item)
-            if p is not None and (p.order_id is None or p.order_id == str(order_id)):
+            if p is None:
+                raise UpstreamUnavailable("GET /payments: item without payment id")
+            if p.order_id is None or p.order_id == str(order_id):
                 result.append(p)
         return result
 
@@ -113,8 +118,7 @@ class GatewayClient(LoggedClient):
         resp = await self.request("POST", "/refunds", json={"payment_id": external_payment_id})
         if resp.status_code < 300:
             return
-        if resp.status_code == 409:  # already refunded: a repeated refund is a success for us
-            return
-        if resp.status_code in (408, 425, 429):
-            raise UpstreamUnavailable(f"POST /refunds: HTTP {resp.status_code}")
-        raise GatewayRejected(resp.status_code, resp.text)
+        if resp.status_code == 409 and "refund" in resp.text.lower():
+            return  # "already refunded": a repeated refund is a success for us
+        # any other answer: money may still be taken -> keep needs_refund, the reconciler retries
+        raise UpstreamUnavailable(f"POST /refunds: HTTP {resp.status_code}")

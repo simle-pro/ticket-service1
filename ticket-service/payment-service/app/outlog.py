@@ -4,6 +4,7 @@ Log rows are written in their own short transactions so they survive a rollback 
 transaction. A failure to write a log row is reported to stderr but never breaks the request.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -16,6 +17,7 @@ from app.models import OutgoingLog, WebhookLog
 log = logging.getLogger("payment.outlog")
 
 MAX_BODY = 10_000
+LOG_WRITE_TIMEOUT = 3.0  # a log write must never make a request slow
 HIDDEN_HEADERS = {"x-team-token", "authorization", "cookie", "proxy-authorization"}
 
 
@@ -33,7 +35,7 @@ async def outgoing_start(
     sm: async_sessionmaker[AsyncSession], target: str, method: str, url: str, body: Any
 ) -> int | None:
     try:
-        async with sm() as s:
+        async with asyncio.timeout(LOG_WRITE_TIMEOUT), sm() as s:
             row_id = await s.scalar(
                 insert(OutgoingLog)
                 .values(target=target, method=method, url=url, request_body=to_text(body))
@@ -58,7 +60,7 @@ async def outgoing_finish(
     if row_id is None:
         return
     try:
-        async with sm() as s:
+        async with asyncio.timeout(LOG_WRITE_TIMEOUT), sm() as s:
             await s.execute(
                 update(OutgoingLog)
                 .where(OutgoingLog.id == row_id)
@@ -80,7 +82,7 @@ async def webhook_received(
 ) -> int | None:
     safe_headers = {k: v for k, v in headers.items() if k.lower() not in HIDDEN_HEADERS}
     try:
-        async with sm() as s:
+        async with asyncio.timeout(LOG_WRITE_TIMEOUT), sm() as s:
             row_id = await s.scalar(
                 insert(WebhookLog)
                 .values(
@@ -103,7 +105,7 @@ async def webhook_finished(
     if row_id is None:
         return
     try:
-        async with sm() as s:
+        async with asyncio.timeout(LOG_WRITE_TIMEOUT), sm() as s:
             await s.execute(
                 update(WebhookLog)
                 .where(WebhookLog.id == row_id)

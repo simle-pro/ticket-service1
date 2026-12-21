@@ -48,9 +48,13 @@ async def test_list_and_refund(svc, gateway):
     await svc.gateway.create_payment("other")
     items = await svc.gateway.list_payments("o-2")
     assert [i.id for i in items] == [p.id]
+    with pytest.raises(UpstreamUnavailable):  # 409 "not succeeded" is NOT a successful refund
+        await svc.gateway.refund(p.id)
+    gateway.set_status(p.id, "succeeded")
     await svc.gateway.refund(p.id)
     await svc.gateway.refund(p.id)  # 409 already refunded is fine
     assert gateway.payments[p.id].refunded
+    assert (await svc.gateway.list_payments("o-2"))[0].status == "refunded"
     gateway.list_down = True
     with pytest.raises(UpstreamUnavailable):
         await svc.gateway.list_payments("o-2")
@@ -90,3 +94,44 @@ async def test_real_timeout_is_enforced(settings):
 )
 def test_normalize_status(raw, expected):
     assert normalize_status(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "status,body",
+    [(404, {"detail": "Not Found"}), (200, {"weird": 1}), (200, [{"status": "pending"}]), (200, "text")],
+)
+async def test_list_payments_never_returns_false_empty(svc, status, body):
+    """An answer we do not understand must not look like 'no payments' (that would allow a second charge)."""
+    from app.gateway import GatewayClient
+
+    def handler(request):
+        return httpx.Response(status, json=body)
+
+    client = GatewayClient("http://g", "t", 1, svc.sm, transport=httpx.MockTransport(handler))
+    with pytest.raises(UpstreamUnavailable):
+        await client.list_payments("o")
+    await client.aclose()
+
+
+async def test_list_payments_wrapped_and_empty(svc):
+    from app.gateway import GatewayClient
+
+    answers = iter([{"payments": [{"payment_id": "x", "status": "SUCCESS", "order_id": "o"}]}, []])
+
+    def handler(request):
+        return httpx.Response(200, json=next(answers))
+
+    client = GatewayClient("http://g", "t", 1, svc.sm, transport=httpx.MockTransport(handler))
+    assert [(p.id, p.status) for p in await client.list_payments("o")] == [("x", "succeeded")]
+    assert await client.list_payments("o") == []
+    await client.aclose()
+
+
+def test_token_check():
+    from app.security import token_ok
+
+    assert token_ok("abc", "abc")
+    assert not token_ok("abc", "abd")
+    assert not token_ok("abc", None)
+    assert not token_ok("", "")
+    assert not token_ok("", None)

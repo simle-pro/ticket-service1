@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     creating_fail_after_seconds: float = 30.0
 
     # database
-    db_pool_size: int = 10
+    # one worker by default: payment_db shares the postgres container (max_connections=100) with booking_db
+    db_pool_size: int = 20
     db_max_overflow: int = 20
     lock_timeout_ms: int = 15000
 

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db import set_lock_timeout
-from app.gateway import FAILED, PENDING, ExternalPayment, GatewayRejected
+from app.gateway import FAILED, PENDING, REFUNDED, ExternalPayment, GatewayRejected
 from app.http import UpstreamUnavailable
 from app.models import CREATING, PROCESSING, Payment
 from app.services import Services
@@ -25,7 +25,7 @@ async def known_external_ids(svc: Services, ids: list[str]) -> set[str]:
 
 async def pick_unlinked(svc: Services, items: list[ExternalPayment]) -> ExternalPayment | None:
     """An external payment of this order that no local payment row knows yet (failed ones are ignored)."""
-    candidates = [i for i in items if i.status != FAILED]
+    candidates = [i for i in items if i.status not in (FAILED, REFUNDED)]
     known = await known_external_ids(svc, [i.id for i in candidates])
     unlinked = [i for i in candidates if i.id not in known]
     unlinked.sort(key=lambda i: i.status != "succeeded")  # a succeeded one first
