@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from app import __version__
 from app.config import Settings, get_settings
+from app.routes import pay
 from app.services import Services
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -36,6 +37,7 @@ def create_app(
 
     app = FastAPI(title="payment-service", version=__version__, lifespan=lifespan)
     app.state.settings = settings
+    app.include_router(pay.router)
 
     @app.get("/health")
     async def health():

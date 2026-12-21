@@ -11,7 +11,17 @@ _Заполняет Ysuf: `GET /seats`, `POST /bookings`, `GET /bookings/{id}`, 
 ## 2. Публичный API payment-service (Yahyo)
 Через прокси `https://student7.softclub.tj` (и `student8`) эти пути направляются в payment-service.
 
-_Раздел дополняется по мере реализации эндпоинтов._
+### `POST /bookings/{id}/pay`
+Тела нет. Ответы:
+| Код | Когда | Тело |
+|---|---|---|
+| 202 | платёж создан или **уже в процессе** (повторный/параллельный вызов — без нового списания) | бронь `{id, seat_id, status, expires_at}` |
+| 404 | брони нет или id не UUID | `{"detail": "booking not found"}` |
+| 409 | бронь не `held` или истекла | `{"detail": "booking is not held", "booking": {...}}` |
+| 409 | booking-service недоступен | `{"detail": "booking service unavailable, retry later"}` |
+
+Внутри: внешний `POST {PAYMENT_URL}/payments` `{"order_id": "<booking_id>", "amount": 100}` с `X-Team-Token`.
+Если платёжка не ответила — `GET {PAYMENT_URL}/payments?order_id=<booking_id>`; второй POST только если там пусто.
 
 ## 3. Внутренний контракт между сервисами (раздел 4.3 ТЗ)
 Только внутри docker-сети, прокси `/internal/*` наружу не пропускает.

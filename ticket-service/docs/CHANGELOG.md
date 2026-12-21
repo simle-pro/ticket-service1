@@ -2,6 +2,12 @@
 
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
+## 2026-12-21 — Yahyo (payment-service v0.2.0-dev)
+**Что:** `POST /bookings/{id}/pay` (`app/routes/pay.py`, `app/payflow.py`): проверка брони в booking-service (нет → 404, не `held`/истекла → 409), вставка платежа `creating` (частичный уникальный индекс → повторный `/pay` получает 202 без нового списания), внешний `POST /payments`, сохранение `external_payment_id`, статус `processing`, ответ 202 + бронь. Потерянный ответ платёжки → сначала `GET /payments?order_id=`, повторный POST только если платёжка подтвердила, что платежа нет. 4xx платёжки → платёж `failed`, можно платить снова.
+**Зачем:** неделя 2, раздел 6.2 ТЗ, правило 4.
+**Затронуто:** API (публичный `POST /bookings/{id}/pay`), новая переменная `PAY_EXTERNAL_BUDGET_SECONDS` (20 с).
+**Важно для напарника:** прокси должен направлять `POST /bookings/{id}/pay` в payment-service. booking-service недоступен → `/pay` отвечает 409 (не 5xx).
+
 ## 2026-12-21 — Yahyo (payment-service v0.1.0)
 **Что:** клиент к booking-service `app/booking_client.py` строго по контракту 4.3 (GET booking, confirm, mark-refunded, заголовок `X-Team-Token`, таймаут, лог в `outgoing_log`). Заглушка `tests/mock_booking.py` повторяет контракт 4.3 (можно запустить отдельно через uvicorn). Заполнен docs/API.md (внутренний контракт).
 **Зачем:** неделя 1, раздел 4.3 ТЗ; booking-service ещё не готов — тестируемся на заглушке.
