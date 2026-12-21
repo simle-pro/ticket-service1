@@ -3,6 +3,12 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-21 — Yahyo (payment-service v0.1.0)
+**Что:** таблицы `payments`, `webhook_log`, `outgoing_log` и индексы (`app/models.py`, миграция Alembic `0001_initial`). Контейнер выполняет `alembic upgrade head` перед стартом (с advisory lock).
+**Зачем:** неделя 1, раздел 6.1 ТЗ; правило 4 (`uq_payments_active_per_booking`), правило 7 (`uq_payments_counted_per_booking`).
+**Затронуто:** DB payment_db (все таблицы новые), docs/DB.md.
+**Важно для напарника:** база `payment_db` должна существовать (создаётся в `db/init.sql`), таблицы payment-service создаёт сам.
+
+## 2026-12-21 — Yahyo (payment-service v0.1.0)
 **Что:** каркас payment-service: `app/main.py` (FastAPI, version из `app/__init__.py`), `config.py` (pydantic-settings), `db.py` (async SQLAlchemy + asyncpg, пул), `GET /health`, Dockerfile (python:3.12-slim), requirements.txt с точными версиями, `scripts/test.sh` (pytest в docker с postgres:16).
 **Зачем:** неделя 1, каркас сервиса.
 **Затронуто:** новый endpoint `GET /health` (только внутренний), `.env.example` (переменные payment-service).

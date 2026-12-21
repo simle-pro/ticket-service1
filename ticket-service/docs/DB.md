@@ -1,0 +1,80 @@
+# DB — таблицы, поля, индексы
+
+## booking_db (Ysuf)
+_Заполняет Ysuf._
+
+## payment_db (Yahyo)
+
+Схема создаётся миграцией Alembic `payment-service/migrations/versions/0001_initial.py`
+(контейнер выполняет `alembic upgrade head` перед запуском uvicorn). Все времена — `timestamptz`, UTC, `now()` базы.
+
+### `payments`
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | uuid PK | локальный id платежа; его же передаём в booking-service как `payment_id` |
+| `booking_id` | uuid NOT NULL | бронь (= `order_id` во внешней платёжке) |
+| `external_payment_id` | varchar(128) UNIQUE NULL | id платежа во внешней платёжке; NULL, пока статус `creating` |
+| `status` | varchar(16) NOT NULL | `creating` / `processing` / `succeeded` / `failed` / `refunded` |
+| `counted` | bool NOT NULL default false | деньги засчитаны за бронь (confirm ответил `paid`) |
+| `needs_refund` | bool NOT NULL default false | `succeeded`, но confirm ответил `refund_required` — деньги надо вернуть |
+| `booking_marked_refunded` | bool NOT NULL default false | после возврата booking-service уведомлён через `mark-refunded` |
+| `created_at` | timestamptz default now() | |
+| `updated_at` | timestamptz default now() | меняется при каждом UPDATE; по нему сверка ищет «зависшие» платежи |
+
+Ограничения и индексы:
+| Имя | Что | Зачем |
+|---|---|---|
+| `uq_payments_active_per_booking` | `UNIQUE (booking_id) WHERE status IN ('creating','processing')` | правило 4: второй платёж в процессе по той же брони не вставится → второго списания нет. `failed` не попадает в условие → после неудачи можно платить снова |
+| `uq_payments_counted_per_booking` | `UNIQUE (booking_id) WHERE counted` | правило 7: максимум один засчитанный платёж на бронь |
+| `payments_external_payment_id_key` | `UNIQUE (external_payment_id)` | один внешний платёж = одна строка (дубли webhook не создают строк) |
+| `ck_payments_status` | `CHECK status IN (...)` | только допустимые статусы |
+| `ck_payments_counted_succeeded` | `CHECK (NOT counted OR status='succeeded')` | засчитанным может быть только успешный платёж |
+| `ck_payments_counted_xor_refund` | `CHECK (NOT (counted AND needs_refund))` | платёж не может быть одновременно засчитан и подлежать возврату |
+| `ix_payments_booking_id` | `(booking_id)` | поиск платежей брони (webhook по order_id) |
+| `ix_payments_status_updated_at` | `(status, updated_at)` | сверка: «платежи в статусе X старше N секунд» |
+
+Состояния платежа:
+```
+creating ──(внешний POST /payments ок)──► processing ──webhook/сверка failed──► failed (финал)
+   │                                          │
+   └──(сверка: во внешней платёжке нет)──► failed     └──succeeded → confirm
+                                                          ├─ paid ───────────► succeeded, counted=true (финал)
+                                                          └─ refund_required ► succeeded, needs_refund=true
+                                                                                 └─ POST /refunds ► refunded
+                                                                                      └─ mark-refunded ► booking_marked_refunded=true (финал)
+```
+
+### `webhook_log`
+Каждый входящий `POST /webhooks/payment`, записывается **первым действием**, до проверки токена.
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | bigserial PK | |
+| `received_at` | timestamptz default now() | |
+| `remote_addr` | varchar(64) | IP отправителя |
+| `headers` | jsonb | все заголовки, **кроме** `X-Team-Token`, `Authorization`, `Cookie` |
+| `body` | text | сырое тело как пришло |
+| `token_ok` | bool | токен верный? |
+| `response_status` | int | что ответили (200/401/404/400) |
+| `result` | text | итог обработки (`paid`, `refund_done`, `already_final`, …) |
+| `processed_at` | timestamptz | когда закончили |
+
+Индекс: `ix_webhook_log_received_at (received_at)`.
+
+### `outgoing_log`
+Каждый исходящий HTTP-запрос: к внешней платёжке (`target='gateway'`) и к booking-service (`target='booking'`).
+Строка вставляется **до** запроса и дополняется ответом после, поэтому видно даже запросы, во время которых сервис упал.
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | bigserial PK | |
+| `target` | varchar(16) CHECK in (`gateway`,`booking`) | куда |
+| `method`, `url` | | |
+| `request_body` | text | тело запроса (токен в заголовке, в лог не попадает) |
+| `response_status` | int NULL | код ответа; NULL — ответа нет |
+| `response_body` | text | первые 10 000 символов |
+| `error` | text | таймаут / ошибка соединения |
+| `duration_ms` | int | |
+| `started_at`, `finished_at` | timestamptz | |
+
+Индекс: `ix_outgoing_log_started_at (started_at)`.
+
+`POST /internal/reset` делает `TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY`.

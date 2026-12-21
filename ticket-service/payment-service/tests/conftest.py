@@ -1,7 +1,13 @@
+import asyncio
 import os
+from pathlib import Path
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
 from app.main import create_app
@@ -10,6 +16,35 @@ TEST_DB = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/payment_test"
 )
 TOKEN = "test-team-token"
+ROOT = Path(__file__).resolve().parent.parent
+
+
+async def _recreate_schema() -> None:
+    engine = create_async_engine(TEST_DB)
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_db():
+    """Fresh schema built by the real alembic migration (the same one the container runs)."""
+    asyncio.run(_recreate_schema())
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes["url"] = TEST_DB
+    cfg.attributes["configure_logger"] = False
+    command.upgrade(cfg, "head")
+    yield
+
+
+@pytest.fixture(autouse=True)
+async def clean_tables(migrated_db):
+    engine = create_async_engine(TEST_DB)
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY"))
+    await engine.dispose()
+    yield
 
 
 @pytest.fixture
