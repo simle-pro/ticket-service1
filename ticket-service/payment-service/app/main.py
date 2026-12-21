@@ -1,25 +1,35 @@
 """payment-service entry point."""
 
+import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
 
 from app import __version__
 from app.config import Settings, get_settings
-from app.db import make_engine, make_sessionmaker
+from app.services import Services
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    gateway_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        engine = make_engine(settings)
-        app.state.engine = engine
-        app.state.sessionmaker = make_sessionmaker(engine)
-        yield
-        await engine.dispose()
+        svc = Services.build(settings, gateway_transport=gateway_transport)
+        app.state.svc = svc
+        app.state.engine = svc.engine
+        try:
+            yield
+        finally:
+            await svc.aclose()
 
     app = FastAPI(title="payment-service", version=__version__, lifespan=lifespan)
     app.state.settings = settings

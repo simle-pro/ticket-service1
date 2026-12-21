@@ -3,6 +3,12 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-21 — Yahyo (payment-service v0.1.0)
+**Что:** клиент к внешней платёжке `app/gateway.py` (`POST /payments`, `GET /payments?order_id=`, `POST /refunds`) на базе `app/http.py`: таймаут на каждый запрос (`HTTP_TIMEOUT_SECONDS`, 5 с), каждый запрос пишется в `outgoing_log` до отправки и дополняется ответом/ошибкой после. Заголовок `X-Team-Token` на каждом запросе, в лог не пишется. Тестовая платёжка `tests/fake_gateway.py`.
+**Зачем:** неделя 1, разделы 6.1, 6.5 ТЗ (логи, таймауты).
+**Затронуто:** новые переменные `HTTP_TIMEOUT_SECONDS`, `PAYMENT_AMOUNT` (необязательные, есть значения по умолчанию).
+**Важно для напарника:** ничего.
+
+## 2026-12-21 — Yahyo (payment-service v0.1.0)
 **Что:** таблицы `payments`, `webhook_log`, `outgoing_log` и индексы (`app/models.py`, миграция Alembic `0001_initial`). Контейнер выполняет `alembic upgrade head` перед стартом (с advisory lock).
 **Зачем:** неделя 1, раздел 6.1 ТЗ; правило 4 (`uq_payments_active_per_booking`), правило 7 (`uq_payments_counted_per_booking`).
 **Затронуто:** DB payment_db (все таблицы новые), docs/DB.md.

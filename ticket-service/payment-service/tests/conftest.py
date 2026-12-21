@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
 from app.main import create_app
+from tests.fake_gateway import FakeGateway
 
 TEST_DB = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/payment_test"
@@ -59,8 +60,18 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-async def client(settings):
-    app = create_app(settings)
+def gateway() -> FakeGateway:
+    return FakeGateway(token=TOKEN)
+
+
+@pytest.fixture
+async def svc(client):
+    return client.app.state.svc
+
+
+@pytest.fixture
+async def client(settings, gateway):
+    app = create_app(settings, gateway_transport=gateway)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://payment"
