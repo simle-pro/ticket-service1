@@ -18,12 +18,15 @@ def create_app(
     settings: Settings | None = None,
     *,
     gateway_transport: httpx.AsyncBaseTransport | None = None,
+    booking_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        svc = Services.build(settings, gateway_transport=gateway_transport)
+        svc = Services.build(
+            settings, gateway_transport=gateway_transport, booking_transport=booking_transport
+        )
         app.state.svc = svc
         app.state.engine = svc.engine
         try:

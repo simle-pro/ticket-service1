@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.config import Settings
 from app.db import make_engine, make_sessionmaker
+from app.booking_client import BookingClient
 from app.gateway import GatewayClient
 
 
@@ -16,6 +17,7 @@ class Services:
     engine: AsyncEngine
     sm: async_sessionmaker[AsyncSession]
     gateway: GatewayClient
+    booking: BookingClient
 
     @classmethod
     def build(
@@ -23,6 +25,7 @@ class Services:
         settings: Settings,
         *,
         gateway_transport: httpx.AsyncBaseTransport | None = None,
+        booking_transport: httpx.AsyncBaseTransport | None = None,
     ) -> "Services":
         engine = make_engine(settings)
         sm = make_sessionmaker(engine)
@@ -34,8 +37,16 @@ class Services:
             transport=gateway_transport,
             amount=settings.payment_amount,
         )
-        return cls(settings=settings, engine=engine, sm=sm, gateway=gateway)
+        booking = BookingClient(
+            settings.booking_service_url,
+            settings.team_token,
+            settings.http_timeout_seconds,
+            sm,
+            transport=booking_transport,
+        )
+        return cls(settings=settings, engine=engine, sm=sm, gateway=gateway, booking=booking)
 
     async def aclose(self) -> None:
         await self.gateway.aclose()
+        await self.booking.aclose()
         await self.engine.dispose()
