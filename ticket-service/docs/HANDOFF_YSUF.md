@@ -111,3 +111,11 @@ booking-service уложись в `max_connections` (по умолчанию 100
 - Все изменения записывай в `docs/CHANGELOG.md` (формат из раздела 3 ТЗ) в том же коммите, что и код.
 - Если нужно изменить контракт 4.3 — сначала договариваемся, потом правим `docs/API.md`.
 - Мои файлы (`payment-service/`, `loadtest/locustfile_payment.py`) не меняй без меня; если нашёл баг — напиши.
+
+## 7. Фронтенд (добавлен после сдачи бэкенда)
+Фронт в `frontend/` (React + Vite, nginx в контейнере), описание в `docs/FRONTEND.md`. Я поменял два твоих файла:
+- `docker-compose.yml`: сервис `frontend` (`build: ./frontend`, `restart: unless-stopped`, сеть `api`, healthcheck в Dockerfile); `proxy` теперь ждёт `frontend: condition: service_healthy`.
+- `proxy/routes.caddy`, блок `primary`: перед финальным `respond 404` добавлено правило `GET|HEAD /`, `/favicon.svg`, `/assets/*` → `frontend:80`. Остальные правила не тронуты: API-пути идут туда же, куда раньше, `/internal/*`, `/health`, `/docs` по-прежнему 404. На `student8` фронта нет.
+
+Проверь у себя: `docker compose up --build`, затем открой `http://127.0.0.1:8080/`.
+

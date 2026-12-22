@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, formatClock, resetClockOffset, secondsLeft, serverNow, updateClockOffset } from "./api";
+import { payError, reserveError, resetError, seatsWord } from "./messages";
+
+function reply(status: number, body: unknown, date?: string) {
+  const headers = new Headers(date ? { Date: date } : {});
+  return new Response(body === undefined ? "" : JSON.stringify(body), { status, headers });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetClockOffset();
+});
+
+describe("api client", () => {
+  it("sends the seat id as JSON and returns the booking", async () => {
+    const booking = { id: "b1", seat_id: 7, status: "held", expires_at: "2027-01-01T00:05:00Z" };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(201, booking));
+    await expect(api.reserve(7)).resolves.toEqual(booking);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/bookings");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ seat_id: 7 });
+  });
+
+  it("turns error answers into ApiError with the detail", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(409, { detail: "Seat already occupied" }));
+    await expect(api.reserve(7)).rejects.toMatchObject({ status: 409, detail: "Seat already occupied" });
+  });
+
+  it("reports a network failure as status 0", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(api.seats()).rejects.toMatchObject({ status: 0 });
+  });
+
+  it("puts the team token into X-Team-Token for reset", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(200, { status: "ok" }));
+    await api.reset("secret", 100, 300);
+    const init = fetchMock.mock.calls[0][1];
+    expect((init?.headers as Record<string, string>)["X-Team-Token"]).toBe("secret");
+    expect(JSON.parse(String(init?.body))).toEqual({ seats: 100, hold_seconds: 300 });
+  });
+
+  it("escapes the booking id in the path", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(202, {}));
+    await api.pay("a/b");
+    expect(fetchMock.mock.calls[0][0]).toBe("/bookings/a%2Fb/pay");
+  });
+});
+
+describe("time", () => {
+  it("follows the server clock from the Date header", () => {
+    const now = Date.now();
+    updateClockOffset(new Date(now + 60_000).toUTCString(), now, now);
+    expect(serverNow() - Date.now()).toBeGreaterThan(59_000);
+    expect(serverNow() - Date.now()).toBeLessThan(61_500);
+  });
+
+  it("counts seconds left and never goes below zero", () => {
+    const now = Date.parse("2027-01-01T00:00:00Z");
+    expect(secondsLeft({ expires_at: "2027-01-01T00:05:00Z" }, now)).toBe(300);
+    expect(secondsLeft({ expires_at: "2027-01-01T00:00:00.400Z" }, now)).toBe(1);
+    expect(secondsLeft({ expires_at: "2026-12-31T23:59:00Z" }, now)).toBe(0);
+    expect(secondsLeft({ expires_at: "garbage" }, now)).toBe(0);
+  });
+
+  it("formats the countdown", () => {
+    expect(formatClock(300)).toBe("5:00");
+    expect(formatClock(61)).toBe("1:01");
+    expect(formatClock(-3)).toBe("0:00");
+  });
+});
+
+describe("messages", () => {
+  it("explains each failure", () => {
+    expect(reserveError(new ApiError(409, ""), 15)).toContain("Место 15 только что заняли");
+    expect(reserveError(new ApiError(404, ""), 500)).toContain("Места 500 нет");
+    expect(payError(new ApiError(404, ""))).toContain("сбросили");
+    expect(resetError(new ApiError(401, ""))).toContain("Токен");
+    expect(resetError(new ApiError(409, ""))).toContain("ещё раз");
+  });
+
+  it("declines «место»", () => {
+    expect([1, 2, 5, 11, 21, 22, 100, 112].map(seatsWord)).toEqual(["место", "места", "мест", "мест", "место", "места", "мест", "мест"]);
+  });
+});

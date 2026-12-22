@@ -33,6 +33,12 @@
 		}
 		reverse_proxy @write booking-service:8000
 
+		@front {
+			method GET HEAD
+			path / /favicon.svg /assets/*
+		}
+		reverse_proxy @front frontend:80
+
 		respond 404
 	}
 }

@@ -69,6 +69,11 @@ services:
       LOCK_TIMEOUT_MS: ${LOCK_TIMEOUT_MS:-15000}
     networks: [data, api]
 
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    networks: [api]
+
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -76,6 +81,8 @@ services:
       booking-service:
         condition: service_healthy
       payment-service:
+        condition: service_healthy
+      frontend:
         condition: service_healthy
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:80"
