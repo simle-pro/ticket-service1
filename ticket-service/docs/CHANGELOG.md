@@ -2,6 +2,12 @@
 
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
+## 2026-12-22 — Yahyo (payment-service v0.3.0-dev)
+**Что:** фоновая сверка `app/reconciler.py` (запускается в lifespan, раз в `RECONCILE_INTERVAL_SECONDS`=5 с): платежи `creating`/`processing` старше `RECONCILE_AFTER_SECONDS`=10 с → `GET /payments?order_id=` → та же функция `handle_gateway_result`; `creating` без внешнего платежа дольше `CREATING_FAIL_AFTER_SECONDS`=30 с → `failed` (можно платить снова); недоделанные confirm / возвраты / mark-refunded повторяются; лишние успешные внешние платежи по брони возвращаются. Одновременно работает одна сверка (`pg_try_advisory_lock`), возраст считается по `now()` базы.
+**Зачем:** неделя 3, раздел 6.4 ТЗ, правила 6, 7 (потерянные webhook, падение посреди оплаты, недоделанные возвраты).
+**Затронуто:** новые переменные `RECONCILE_ENABLED`, `RECONCILE_INTERVAL_SECONDS`, `RECONCILE_AFTER_SECONDS`, `CREATING_FAIL_AFTER_SECONDS`.
+**Важно для напарника:** сверка вызывает `confirm`/`mark-refunded` повторно — они должны быть идемпотентны (контракт 4.3 это уже требует).
+
 ## 2026-12-22 — Yahyo (payment-service v0.2.0)
 **Что:** `POST /webhooks/payment` (`app/routes/webhooks.py`): 1) сначала запись в `webhook_log` (сырое тело, заголовки без токена); 2) `X-Team-Token` → 401; 3) `order_id` неизвестен booking-service → 404; 4–5) общая функция `handle_gateway_result` (FOR UPDATE, финальный платёж → ничего); 6) 200. Плохое тело → 400, любая внутренняя ошибка → 200 + «доделает сверка», никогда не 5xx. Версия сервиса 0.2.0.
 **Зачем:** неделя 2, раздел 6.3 ТЗ, правила 4, 5.

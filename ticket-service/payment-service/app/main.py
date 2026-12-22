@@ -1,5 +1,6 @@
 """payment-service entry point."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -9,6 +10,7 @@ from sqlalchemy import text
 
 from app import __version__
 from app.config import Settings, get_settings
+from app import reconciler
 from app.routes import pay, webhooks
 from app.services import Services
 
@@ -30,9 +32,17 @@ def create_app(
         )
         app.state.svc = svc
         app.state.engine = svc.engine
+        stop = asyncio.Event()
+        task = asyncio.create_task(reconciler.run_forever(svc, stop)) if settings.reconcile_enabled else None
         try:
             yield
         finally:
+            stop.set()
+            if task is not None:
+                try:
+                    await asyncio.wait_for(task, timeout=15)
+                except (TimeoutError, asyncio.CancelledError):
+                    task.cancel()
             await svc.aclose()
 
     app = FastAPI(title="payment-service", version=__version__, lifespan=lifespan)
