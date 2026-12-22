@@ -16,16 +16,16 @@ def _token(svc: Services) -> dict[str, str]:
     return {"X-Team-Token": svc.settings.team_token}
 
 
-async def _owners(svc: Services, booking_ids: set[uuid.UUID]) -> dict[uuid.UUID, tuple[str, int]]:
+async def _owners(svc: Services, booking_ids: set[uuid.UUID]) -> dict[uuid.UUID, tuple[str, int, int]]:
     if not booking_ids:
         return {}
     async with svc.sm() as s:
         rows = await s.execute(
-            select(UserBooking.booking_id, User.username, UserBooking.seat_id)
+            select(UserBooking.booking_id, User.username, UserBooking.seat_id, UserBooking.film_id)
             .join(User, User.id == UserBooking.user_id)
             .where(UserBooking.booking_id.in_(booking_ids))
         )
-    return {bid: (name, seat) for bid, name, seat in rows}
+    return {bid: (name, seat, film) for bid, name, seat, film in rows}
 
 
 def _uuid_or_none(value: object) -> uuid.UUID | None:
@@ -36,13 +36,14 @@ def _uuid_or_none(value: object) -> uuid.UUID | None:
 
 
 @router.get("/overview")
-async def overview(_: AdminUser, svc: Svc) -> dict:
-    seats = await svc.booking.json("GET", "/seats")
+async def overview(_: AdminUser, svc: Svc, film_id: int = Query(1, ge=1, le=4)) -> dict:
+    seats = await svc.booking.json("GET", "/seats", params={"film_id": film_id})
     async with svc.sm() as s:
         users = await s.scalar(select(func.count()).select_from(User))
         admins = await s.scalar(select(func.count()).select_from(User).where(User.role == ADMIN))
     count = lambda st: sum(1 for x in seats if x.get("status") == st)
     return {
+        "film_id": film_id,
         "seats": {"total": len(seats), "free": count("free"), "held": count("held"), "sold": count("sold")},
         "users": {"total": users, "admins": admins},
     }
@@ -55,6 +56,7 @@ async def all_bookings(_: AdminUser, svc: Svc, limit: int = Query(200, ge=1, le=
     for i in items:
         owner = owners.get(_uuid_or_none(i.get("id")))  # type: ignore[arg-type]
         i["username"] = owner[0] if owner else None
+        i.setdefault("film_id", 1)
     return {"bookings": items}
 
 
@@ -65,7 +67,7 @@ async def all_payments(_: AdminUser, svc: Svc, limit: int = Query(200, ge=1, le=
     owners = await _owners(svc, {b for i in items if (b := _uuid_or_none(i.get("booking_id")))})
     for i in items:
         owner = owners.get(_uuid_or_none(i.get("booking_id")))  # type: ignore[arg-type]
-        i["username"], i["seat_id"] = owner if owner else (None, None)
+        i["username"], i["seat_id"], i["film_id"] = owner if owner else (None, None, None)
     return {"payments": items}
 
 

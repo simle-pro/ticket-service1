@@ -54,15 +54,15 @@ async def health(request: Request) -> dict[str, str]:
 
 
 @public.get("/seats", response_model=list[SeatOut])
-async def seats(service: Service) -> list[Seat]:
-    return await service.seats()
+async def seats(service: Service, film_id: Annotated[int, Query(ge=1, le=4)] = 1) -> list[Seat]:
+    return await service.seats(film_id)
 
 
 @public.post("/bookings", status_code=201, response_model=BookingOut)
 async def reserve(body: ReserveBody, service: Service) -> Booking:
     if not 1 <= body.seat_id <= 2_147_483_647:
         raise NotFound("Seat not found")
-    return await service.reserve(body.seat_id)
+    return await service.reserve(body.seat_id, body.film_id)
 
 
 @protected.get("/internal/bookings", response_model=list[AdminBookingOut])

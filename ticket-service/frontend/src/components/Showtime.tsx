@@ -1,6 +1,6 @@
-import { Box, CalendarDays, Clock3, DoorOpen, Ticket } from "lucide-react";
+import { ArrowLeft, Box, CalendarDays, Clock3, DoorOpen, Ticket } from "lucide-react";
 import { memo, useRef, type PointerEvent } from "react";
-import { FILM, POSTER, SHOW_TIME, nextShow } from "../cinema";
+import { nextShow, type Film } from "../cinema";
 
 function Embers() {
   return Array.from({ length: 22 }, (_, i) => (
@@ -9,9 +9,9 @@ function Embers() {
   ));
 }
 
-const Scenery = memo(function Scenery() {
+const Scenery = memo(function Scenery({ poster }: { poster: string }) {
   return <div aria-hidden="true" className="scenery">
-    <img src={POSTER} alt="" fetchPriority="high" />
+    <img src={poster} alt="" fetchPriority="high" />
     <span className="sunlight" />
     <Embers />
   </div>;
@@ -21,9 +21,9 @@ export function goToSeats() {
   document.getElementById("choose-seat")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 
-export function Showtime({ openPreview }: { openPreview: (() => void) | null }) {
+export function Showtime({ film, openPreview }: { film: Film; openPreview: (() => void) | null }) {
   const hero = useRef<HTMLElement>(null);
-  const show = nextShow();
+  const show = nextShow(undefined, film.time);
 
   function move(event: PointerEvent) {
     if (event.pointerType !== "mouse" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -32,14 +32,15 @@ export function Showtime({ openPreview }: { openPreview: (() => void) | null }) 
 
   return (
     <section className="feature" ref={hero} onPointerMove={move} onPointerLeave={() => hero.current?.style.setProperty("--drift", "0px")}>
-      <Scenery />
+      <Scenery poster={film.poster} />
       <div className="cinema-width film-copy">
-        <div className="film-bits"><span>16+</span>2026<i />Фантастика<i />2 ч 18 мин</div>
-        <h1>{FILM}</h1>
+        <a href="#/" className="all-films"><ArrowLeft size={16} aria-hidden="true" /> Все фильмы</a>
+        <div className="film-bits"><span>{film.age}</span>2026<i />{film.genre}<i />{film.duration}</div>
+        <h1>{film.title}</h1>
         <div className="show-details">
           <span><CalendarDays />{show.day}, {show.date}</span>
-          <span><Clock3 />{SHOW_TIME}</span>
-          <span><DoorOpen />Зал 1</span>
+          <span><Clock3 />{film.time}</span>
+          <span><DoorOpen />Зал {film.hall}</span>
         </div>
         <div className="film-actions">
           <button type="button" className="action-hot" onClick={goToSeats}><Ticket size={21} />Выбрать место</button>

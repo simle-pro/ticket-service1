@@ -1,3 +1,4 @@
+import { getFilm } from "../../cinema";
 import { admin, type AdminPayment } from "../../auth";
 import { short, when } from "./AdminPage";
 import { TableShell, useAdminRows } from "./AdminTable";
@@ -35,6 +36,7 @@ export function AdminPayments() {
       <table className="data">
         <thead>
           <tr>
+            <th scope="col">Фильм</th>
             <th scope="col">Место</th>
             <th scope="col">Состояние</th>
             <th scope="col">Покупатель</th>
@@ -50,6 +52,7 @@ export function AdminPayments() {
             const m = meaning(p);
             return (
               <tr key={p.id}>
+                <td>{p.film_id == null ? "—" : getFilm(p.film_id).title}</td>
                 <td className="num">{p.seat_id ?? "—"}</td>
                 <td><span className={`badge badge--${m.tone}`}>{m.label}</span> <span className="muted small">{p.status}</span></td>
                 <td>{p.username ?? <span className="muted">без аккаунта (API)</span>}</td>

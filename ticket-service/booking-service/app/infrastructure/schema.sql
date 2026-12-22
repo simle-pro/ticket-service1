@@ -54,8 +54,29 @@ BEGIN
     END IF;
 END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_per_seat
-    ON bookings (seat_id) WHERE is_active;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'seats'::regclass AND attname = 'film_id' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE seats ADD COLUMN film_id smallint NOT NULL DEFAULT 1
+            CHECK (film_id BETWEEN 1 AND 4);
+        ALTER TABLE bookings ADD COLUMN film_id smallint NOT NULL DEFAULT 1;
+        ALTER TABLE bookings DROP CONSTRAINT bookings_seat_id_fkey;
+        ALTER TABLE seats DROP CONSTRAINT seats_pkey;
+        ALTER TABLE seats ADD PRIMARY KEY (film_id, id);
+        ALTER TABLE bookings ADD CONSTRAINT bookings_film_seat_fkey
+            FOREIGN KEY (film_id, seat_id) REFERENCES seats (film_id, id);
+        DROP INDEX IF EXISTS uq_active_booking_per_seat;
+        INSERT INTO seats (film_id, id)
+        SELECT film, s.id FROM seats s CROSS JOIN generate_series(2, 4) AS film
+        WHERE s.film_id = 1;
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_per_film_seat
+    ON bookings (film_id, seat_id) WHERE is_active;
 CREATE INDEX IF NOT EXISTS ix_held_expiry
     ON bookings (expires_at) WHERE is_active AND status = 'held';
 CREATE INDEX IF NOT EXISTS ix_ticket_expiry

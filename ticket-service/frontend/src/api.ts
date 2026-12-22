@@ -11,6 +11,7 @@ export interface Seat {
 
 export interface Booking {
   id: string;
+  film_id?: number;
   seat_id: number;
   status: BookingStatus;
   expires_at: string;
@@ -54,6 +55,7 @@ export async function request<T>(method: string, path: string, body?: unknown, h
       headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
+      signal: path.startsWith("/seats") && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(6000) : undefined,
     });
   } catch {
     throw new ApiError(0, "network");
@@ -75,7 +77,7 @@ export async function request<T>(method: string, path: string, body?: unknown, h
 }
 
 export const api = {
-  seats: () => request<Seat[]>("GET", "/seats"),
+  seats: (filmId = 1) => request<Seat[]>("GET", `/seats?film_id=${filmId}`),
 };
 
 export function secondsLeft(b: Pick<Booking, "expires_at">, now = serverNow()): number {

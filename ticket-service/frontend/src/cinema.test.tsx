@@ -2,7 +2,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Seat } from "./api";
-import { nextShow, seatLabel } from "./cinema";
+import { getFilm, nextShow, seatLabel } from "./cinema";
 import { Hall } from "./components/Hall";
 
 describe("cinema seats", () => {
@@ -26,7 +26,7 @@ describe("reservation", () => {
 
   function Render({ data, offline }: { data: Seat[]; offline: boolean }) {
     const [selected, setSelected] = useState<number | null>(null);
-    return <Hall seats={data} selected={selected} onSelect={setSelected} marks={new Map()} pending={null}
+    return <Hall film={getFilm(1)} seats={data} selected={selected} onSelect={setSelected} marks={new Map()} pending={null}
       onPick={onPick} loggedIn offline={offline} />;
   }
 

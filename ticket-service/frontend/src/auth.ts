@@ -66,10 +66,11 @@ export const auth = {
   },
   /** Re-read the user: a role change or a block by an admin applies without signing in again. */
   async refresh() {
-    if (!session) return;
+    const token = session?.token;
+    if (!token) return;
     try {
       const user = await authed<User>("GET", "/api/auth/me");
-      if (session) set({ ...session, user });
+      if (session?.token === token) set({ ...session, user });
     } catch {
       // authed() already signs out on 401/403; network errors keep the session
     }
@@ -96,7 +97,7 @@ export async function authed<T>(method: string, path: string, body?: unknown): P
   try {
     return await request<T>(method, path, body, { Authorization: `Bearer ${s.token}` });
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && err.detail.includes("заблокирован")))) {
+    if (s.token === session?.token && err instanceof ApiError && (err.status === 401 || (err.status === 403 && err.detail.includes("заблокирован")))) {
       set(null, err.status === 403 ? "Аккаунт заблокирован администратором." : "Сессия закончилась, войдите снова.");
     }
     throw err;
@@ -131,7 +132,7 @@ export const me = {
   },
   changePassword: (oldPassword: string, newPassword: string) =>
     authed<{ status: string }>("POST", "/api/auth/password", { old_password: oldPassword, new_password: newPassword }),
-  reserve: (seatId: number) => authed<Booking>("POST", "/api/bookings", { seat_id: seatId }),
+  reserve: (seatId: number, filmId = 1) => authed<Booking>("POST", "/api/bookings", { seat_id: seatId, film_id: filmId }),
   booking: (id: string) => authed<Booking>("GET", `/api/bookings/${encodeURIComponent(id)}`),
   pay: (id: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/pay`),
 };
@@ -148,6 +149,7 @@ export interface AdminBooking extends Booking {
 
 export interface AdminPayment {
   id: string;
+  film_id?: number | null;
   booking_id: string;
   external_payment_id: string | null;
   status: string;
@@ -170,7 +172,7 @@ export interface Overview {
 }
 
 export const admin = {
-  overview: () => authed<Overview>("GET", "/api/admin/overview"),
+  overview: (filmId = 1) => authed<Overview>("GET", `/api/admin/overview?film_id=${filmId}`),
   bookings: () => authed<{ bookings: AdminBooking[] }>("GET", "/api/admin/bookings?limit=500").then((r) => r.bookings),
   payments: () => authed<{ payments: AdminPayment[] }>("GET", "/api/admin/payments?limit=500").then((r) => r.payments),
   users: () => authed<{ users: AdminUser[] }>("GET", "/api/admin/users").then((r) => r.users),

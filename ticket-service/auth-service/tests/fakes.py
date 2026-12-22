@@ -16,7 +16,8 @@ class FakeHall:
         self.reset(seats)
 
     def reset(self, seats: int) -> None:
-        self.seats = {i: "free" for i in range(1, seats + 1)}
+        self.films = {film: dict.fromkeys(range(1, seats + 1), "free") for film in range(1, 5)}
+        self.seats = self.films[1]
         self.bookings: dict[str, dict] = {}
         self.extra: dict[str, dict] = {}  # paid_at / payment ids, as booking-service keeps them
 
@@ -29,20 +30,26 @@ class FakeHall:
         if internal and request.headers.get("x-team-token") != TOKEN:
             return httpx.Response(401, json={"detail": "Invalid team token"})
         if path == "/seats":
-            return httpx.Response(200, json=[{"id": i, "status": s} for i, s in self.seats.items()])
+            seats = self.films[int(request.url.params.get("film_id", 1))]
+            return httpx.Response(200, json=[{"id": i, "status": s} for i, s in seats.items()])
         if path == "/test/reset":
             if self.reset_status != 200:
                 return httpx.Response(self.reset_status, json={"detail": "retry"})
             self.reset(json.loads(request.content)["seats"])
             return httpx.Response(200, json={"status": "ok"})
         if path == "/bookings" and method == "POST":
-            seat = json.loads(request.content)["seat_id"]
-            if seat not in self.seats:
+            payload = json.loads(request.content)
+            seat = payload["seat_id"]
+            film = payload.get("film_id", 1)
+            seats = self.films[film]
+            if seat not in seats:
                 return httpx.Response(404, json={"detail": "Seat not found"})
-            if self.seats[seat] != "free":
+            if seats[seat] != "free":
                 return httpx.Response(409, json={"detail": "Seat already occupied"})
-            self.seats[seat] = "held"
+            seats[seat] = "held"
             b = {"id": str(uuid.uuid4()), "seat_id": seat, "status": "held", "expires_at": "2027-01-01T00:05:00Z"}
+            if film != 1:
+                b["film_id"] = film
             self.bookings[b["id"]] = b
             return httpx.Response(201, json=b)
         if path == "/internal/bookings":
@@ -65,7 +72,7 @@ class FakeHall:
             elif b["status"] != "held":
                 return httpx.Response(409, json={"detail": "no", "reason": "not_cancellable"})
             b["status"] = "cancelled"
-            self.seats[b["seat_id"]] = "free"
+            self.films[b.get("film_id", 1)][b["seat_id"]] = "free"
             return httpx.Response(200, json={"result": "cancelled", "status": "cancelled", "payment_id": x.get("refund_payment_id")})
         if path.startswith("/internal/bookings/") and path.endswith("/details"):
             bid = path.split("/")[3]
@@ -120,5 +127,6 @@ class FakePayments:
 def sell(hall: FakeHall, booking_id: str, paid_ago: int = 0) -> None:
     """The payment went through: the booking is paid, as after a real webhook."""
     hall.bookings[booking_id]["status"] = "paid"
-    hall.seats[hall.bookings[booking_id]["seat_id"]] = "sold"
+    booking = hall.bookings[booking_id]
+    hall.films[booking.get("film_id", 1)][booking["seat_id"]] = "sold"
     hall.extra[booking_id] = {"paid_payment_id": f"pay-{booking_id[:8]}", "paid_at": "2027-01-01T00:01:00Z", "paid_ago": paid_ago}

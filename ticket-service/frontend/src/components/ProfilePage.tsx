@@ -1,9 +1,10 @@
 import { History, KeyRound } from "lucide-react";
-import { FILM, placeNumber, rowNumber } from "../cinema";
+import { getFilm, placeNumber, rowNumber } from "../cinema";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { me, type MyBooking, type User } from "../auth";
 import { STATUS_LABEL } from "../messages";
+import { filmHref } from "../route";
 
 interface Props {
   user: User;
@@ -55,32 +56,35 @@ export function ProfilePage({ user, items, loaded }: Props) {
           <p className="muted">Загружаем…</p>
         ) : items.length === 0 ? (
           <p className="muted">
-            Пока пусто. <a href="#/">Выберите место</a>, и покупка появится здесь.
+            Пока пусто. <a href="#/">Выберите фильм</a>, и покупка появится здесь.
           </p>
         ) : (
           <ol className="history">
-            {items.map((b) => (
-              <li key={b.id} className={`history-item history-item--${b.status}`}>
-                <span className="history-seat">
-                  <small>Ряд {rowNumber(b.seat_id)}</small>
-                  <strong>{placeNumber(b.seat_id)}</strong>
-                  <small>место</small>
-                </span>
-                <div className="history-body">
-                  <strong>{FILM}</strong>{" "}
-                  <span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span>
-                  <ul className="history-steps">
-                    {story(b).map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                </div>
-                <span className="history-actions">
-                  {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={b.status === "held" ? `#/checkout/${b.id}` : "#/my"}>Открыть</a>}
-                  <code title={b.id}>{b.id.slice(0, 8)}</code>
-                </span>
-              </li>
-            ))}
+            {items.map((b) => {
+              const film = getFilm(b.film_id);
+              return (
+                <li key={b.id} className={`history-item history-item--${b.status}`}>
+                  <span className="history-seat">
+                    <small>Ряд {rowNumber(b.seat_id)}</small>
+                    <strong>{placeNumber(b.seat_id)}</strong>
+                    <small>место</small>
+                  </span>
+                  <div className="history-body">
+                    <a className="link-btn" href={filmHref(film.id)}>{film.title} · Зал {film.hall}</a>{" "}
+                    <span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span>
+                    <ul className="history-steps">
+                      {story(b).map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <span className="history-actions">
+                    {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={`#/checkout/${b.id}`}>Открыть</a>}
+                    <code title={b.id}>{b.id.slice(0, 8)}</code>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         )}
         <p className="muted history-note">Брони, удалённые при сбросе зала администратором, из истории пропадают.</p>

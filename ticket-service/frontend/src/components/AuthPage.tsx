@@ -1,9 +1,9 @@
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
-import { FILM, POSTER } from "../cinema";
+import { getFilm } from "../cinema";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { auth } from "../auth";
-import { go } from "../route";
+import { go, parseRoute } from "../route";
 
 interface Props {
   mode: "login" | "register";
@@ -18,6 +18,8 @@ export function AuthPage({ mode, next }: Props) {
   const [error, setError] = useState<string | null>(() => auth.takeReason());
   const isLogin = mode === "login";
   const target = next && next.startsWith("#/") ? next : "#/";
+  const destination = parseRoute(target);
+  const film = getFilm(destination.page === "hall" ? Number(destination.param) : null);
   const other = `#/${isLogin ? "register" : "login"}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   async function submit(e: FormEvent) {
@@ -46,10 +48,10 @@ export function AuthPage({ mode, next }: Props) {
   return (
     <section className="auth-page">
       <div className="poster-panel" aria-hidden="true">
-        <img src={POSTER} alt="" />
+        <img src={film.poster} alt="" />
         <div className="poster-caption">
           <span>Сейчас в кино</span>
-          <strong>{FILM}</strong>
+          <strong>{film.title}</strong>
         </div>
       </div>
       <div className="auth-content">

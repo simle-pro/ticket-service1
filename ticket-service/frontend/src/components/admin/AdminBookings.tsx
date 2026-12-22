@@ -1,3 +1,4 @@
+import { getFilm } from "../../cinema";
 import { useState } from "react";
 import { CancelButton } from "../CancelButton";
 import { admin, type AdminBooking } from "../../auth";
@@ -23,7 +24,7 @@ export function AdminBookings() {
   const shown = (rows ?? []).filter(
     (b) =>
       (filter === "all" || b.status === filter) &&
-      (!q || String(b.seat_id) === q || b.id.startsWith(q) || (b.username ?? "без аккаунта").toLowerCase().includes(q)),
+      (!q || getFilm(b.film_id).title.toLowerCase().includes(q) || String(b.seat_id) === q || b.id.startsWith(q) || (b.username ?? "без аккаунта").toLowerCase().includes(q)),
   );
   return (
     <TableShell
@@ -42,13 +43,14 @@ export function AdminBookings() {
               </button>
             ))}
           </div>
-          <input className="table-search" type="search" placeholder="Место, логин или id" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Поиск" />
+          <input className="table-search" type="search" placeholder="Фильм, место, логин, ID" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Поиск" />
         </>
       }
     >
       <table className="data">
         <thead>
           <tr>
+            <th scope="col">Фильм</th>
             <th scope="col">Место</th>
             <th scope="col">Статус</th>
             <th scope="col">Покупатель</th>
@@ -62,6 +64,7 @@ export function AdminBookings() {
         <tbody>
           {shown.map((b) => (
             <tr key={b.id}>
+              <td>{getFilm(b.film_id).title}</td>
               <td className="num">{b.seat_id}</td>
               <td><span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span></td>
               <td>{b.username ?? <span className="muted">без аккаунта (API)</span>}</td>
@@ -72,6 +75,7 @@ export function AdminBookings() {
               <td>
                 {(b.status === "held" || b.status === "paid") && (
                   <CancelButton
+                    filmId={b.film_id}
                     id={b.id}
                     seatId={b.seat_id}
                     paid={b.status === "paid"}

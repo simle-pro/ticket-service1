@@ -1,3 +1,4 @@
+import { FILMS, getFilm } from "../../cinema";
 import { Activity, Armchair, FlaskConical, RotateCcw } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { admin, auth, type Overview } from "../../auth";
@@ -8,6 +9,7 @@ import { reportText, runSelfTest, type StepResult } from "../../selftest";
 export function AdminOverview({ onReset }: { onReset: () => void }) {
   const [seats, setSeats] = useState("100");
   const [hold, setHold] = useState("300");
+  const [filmId, setFilmId] = useState(1);
   const [ov, setOv] = useState<Overview | null>(null);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetResult, setResetResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -17,19 +19,25 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
   const [copied, setCopied] = useState(false);
   const t0 = useRef(0);
 
-  usePoll(async () => setOv(await admin.overview()), 3000, !running);
+  const lastRequest = useRef(0);
+  usePoll(async () => {
+    const request = ++lastRequest.current;
+    const result = await admin.overview(filmId);
+    if (request === lastRequest.current) setOv(result);
+  }, 3000, !running && !resetBusy, filmId);
 
   async function reset(e: FormEvent) {
     e.preventDefault();
     const n = Number(seats);
     const h = Number(hold);
+    lastRequest.current++;
     setResetBusy(true);
     setResetResult(null);
     try {
       await admin.reset(n, h);
-      setResetResult({ ok: true, text: `Зал сброшен: ${n} ${seatsWord(n)}, на оплату ${h} с. Все брони и платежи удалены.` });
+      setResetResult({ ok: true, text: `Во всех залах по ${n} ${seatsWord(n)}, на оплату ${h} с. Все брони и платежи удалены.` });
       onReset();
-      setOv(await admin.overview().catch(() => null));
+      setOv(null);
     } catch (err) {
       setResetResult({ ok: false, text: resetError(err) });
     } finally {
@@ -40,7 +48,8 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
   async function startTest() {
     const session = auth.get();
     if (!session) return;
-    if (!window.confirm(`Тест удалит все брони и платежи. В конце зал вернётся к ${seats} ${seatsWord(Number(seats))} и брони на ${hold} с. Запустить?`)) return;
+    if (!window.confirm(`Тест удалит брони и платежи всех фильмов. В конце в каждом зале будет ${seats} ${seatsWord(Number(seats))}, на оплату ${hold} с. Запустить?`)) return;
+    lastRequest.current++;
     setRunning(true);
     setSteps([]);
     setCopied(false);
@@ -55,7 +64,7 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
       setRun({ started, ms: performance.now() - t0.current });
       setRunning(false);
       onReset();
-      setOv(await admin.overview().catch(() => null));
+      setOv(null);
     }
   }
 
@@ -67,7 +76,20 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
     <div className="admin-grid">
       <div className="admin-side">
         <div className="admin-card">
-          <h2><Armchair size={20} aria-hidden="true" /> Зал 1</h2>
+          <h2><Armchair size={20} aria-hidden="true" /> Зал {getFilm(filmId).hall}</h2>
+          <select
+            className="table-search"
+            aria-label="Фильм для обзора зала"
+            value={filmId}
+            disabled={running || resetBusy}
+            onChange={event => {
+              lastRequest.current++;
+              setOv(null);
+              setFilmId(Number(event.target.value));
+            }}
+          >
+            {FILMS.map(film => <option key={film.id} value={film.id}>{film.title}</option>)}
+          </select>
           {ov && ov.seats.total > 0 && (
             <div className="occupancy" aria-hidden="true">
               <span style={{ flex: ov.seats.free }} />
@@ -90,10 +112,10 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
         </div>
 
         <form className="admin-card form" onSubmit={reset}>
-          <h2><RotateCcw size={19} aria-hidden="true" /> Сброс зала</h2>
-          <p className="reset-warning">Сброс удалит все брони и платежи.</p>
+          <h2><RotateCcw size={19} aria-hidden="true" /> Сброс всех залов</h2>
+          <p className="reset-warning">Сброс удалит брони и платежи всех фильмов.</p>
           <label>
-            Сколько мест
+            Мест в каждом зале
             <input type="number" min={1} max={2147483647} step={1} required value={seats} onChange={(e) => setSeats(e.target.value)} />
           </label>
           <label>
@@ -101,7 +123,7 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
             <input type="number" min={1} max={2147483647} step={1} required value={hold} onChange={(e) => setHold(e.target.value)} />
           </label>
           <button type="submit" className="btn btn--danger" disabled={resetBusy || running}>
-            {resetBusy ? "Сбрасываем…" : "Сбросить зал"}
+            {resetBusy ? "Сбрасываем…" : "Сбросить все залы"}
           </button>
           {resetResult && (
             <p className={resetResult.ok ? "form-ok" : "form-error"} role={resetResult.ok ? "status" : "alert"}>
@@ -115,9 +137,9 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
         <div className="test-head">
           <div>
             <h2><Activity size={20} aria-hidden="true" /> Проверка системы</h2>
-            <p className="muted">Тест удалит все брони и платежи. В конце зал восстановится с параметрами из формы сброса.</p>
+            <p className="muted">Тест удалит брони и платежи всех фильмов. В конце каждый зал получит параметры из формы сброса.</p>
           </div>
-          <button type="button" className="btn btn--primary" onClick={startTest} disabled={running}>
+          <button type="button" className="btn btn--primary" onClick={startTest} disabled={running || resetBusy}>
             {running ? "Идёт проверка…" : "Запустить тест"}
           </button>
         </div>

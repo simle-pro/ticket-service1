@@ -49,12 +49,14 @@ class Booking:
     # set when a paid booking is cancelled: the payment that must be refunded
     refund_payment_id: str | None = None
     cancelled_at: datetime | None = None
+    film_id: int = 1
 
     @classmethod
-    def hold(cls, seat_id: int, now: datetime, seconds: int) -> "Booking":
+    def hold(cls, seat_id: int, now: datetime, seconds: int, film_id: int = 1) -> "Booking":
         return cls(
             id=uuid4(),
             seat_id=seat_id,
+            film_id=film_id,
             status=BookingStatus.HELD,
             created_at=now,
             expires_at=now + timedelta(seconds=seconds),

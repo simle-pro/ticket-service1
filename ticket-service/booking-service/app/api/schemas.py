@@ -16,6 +16,7 @@ class BookingOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     seat_id: int
+    film_id: int = Field(default=1, exclude_if=lambda value: value == 1)
     status: BookingStatus
     expires_at: datetime
 
@@ -43,6 +44,7 @@ class CancelOut(BaseModel):
 
 class ReserveBody(BaseModel):
     seat_id: int = Field(strict=True)
+    film_id: int = Field(default=1, strict=True, ge=1, le=4)
 
 
 class PaymentBody(BaseModel):

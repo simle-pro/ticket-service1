@@ -44,3 +44,30 @@ async def test_upstream_down_is_503(client, hall):
     hall.down = True
     r = await client.post("/api/bookings", json={"seat_id": 1}, headers=me)
     assert r.status_code == 503 and "недоступен" in r.json()["detail"]
+
+
+async def test_film_selection_survives_account_and_admin_workflows(client):
+    buyer = await signup(client, "alice")
+    admin = await login(client, *ADMIN)
+    first = await client.post("/api/bookings", json={"seat_id": 3}, headers=buyer)
+    assert first.status_code == 201 and first.json()["film_id"] == 1
+    second = await client.post("/api/bookings", json={"seat_id": 3, "film_id": 4}, headers=buyer)
+    assert second.status_code == 201 and second.json()["film_id"] == 4
+    bid = second.json()["id"]
+    detail = await client.get(f"/api/bookings/{bid}", headers=buyer)
+    assert detail.json()["film_id"] == 4
+    paid = await client.post(f"/api/bookings/{bid}/pay", headers=buyer)
+    assert paid.status_code == 202 and paid.json()["film_id"] == 4
+    for url, headers in [("/api/me/bookings", buyer), ("/api/admin/bookings", admin)]:
+        items = (await client.get(url, headers=headers)).json()["bookings"]
+        assert {(b["film_id"], b["seat_id"]) for b in items} == {(1, 3), (4, 3)}
+    payment = (await client.get("/api/admin/payments", headers=admin)).json()["payments"][0]
+    assert (payment["film_id"], payment["seat_id"]) == (4, 3)
+    assert (await client.post(f"/api/bookings/{bid}/cancel", headers=buyer)).status_code == 200
+    for film in range(1, 5):
+        overview = await client.get("/api/admin/overview", params={"film_id": film}, headers=admin)
+        assert overview.json()["film_id"] == film
+        assert overview.json()["seats"]["held"] == (1 if film == 1 else 0)
+    unknown = await client.post("/api/bookings", json={"seat_id": 1, "film_id": 5}, headers=buyer)
+    assert unknown.status_code == 422
+    assert (await client.get("/api/admin/overview?film_id=0", headers=admin)).status_code == 422

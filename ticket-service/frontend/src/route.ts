@@ -1,17 +1,29 @@
 import { useEffect, useState } from "react";
+import { FILMS } from "./cinema";
 
 export interface Route {
-  page: "hall" | "login" | "register" | "checkout" | "my" | "profile" | "admin";
-  param: string | null; // booking id for checkout, admin tab
-  next: string | null; // where to go after signing in
+  page: "catalog" | "hall" | "login" | "register" | "checkout" | "my" | "profile" | "admin";
+  param: string | null;
+  next: string | null;
+  seat?: number;
 }
 
 export function parseRoute(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const next = new URLSearchParams(query).get("next");
+  const params = new URLSearchParams(query);
+  const next = params.get("next");
   const page = parts[0] ?? "";
   switch (page) {
+    case "film": {
+      const film = FILMS.find(item => String(item.id) === parts[1]);
+      if (!film || parts.length !== 2) return { page: "catalog", param: null, next: null };
+      const seat = Number(params.get("seat"));
+      return {
+        page: "hall", param: String(film.id), next: null,
+        ...(Number.isSafeInteger(seat) && seat > 0 ? { seat } : {}),
+      };
+    }
     case "login":
     case "register":
     case "my":
@@ -22,12 +34,16 @@ export function parseRoute(hash: string): Route {
     case "admin":
       return { page, param: parts[1] ?? null, next: null };
     default:
-      return { page: "hall", param: null, next: null };
+      return { page: "catalog", param: null, next: null };
   }
 }
 
 export function go(hash: string): void {
   if (window.location.hash !== hash) window.location.hash = hash;
+}
+
+export function filmHref(filmId: number, seat?: number | null): string {
+  return `#/film/${filmId}${seat ? `?seat=${seat}` : ""}`;
 }
 
 export function loginHref(next: string): string {

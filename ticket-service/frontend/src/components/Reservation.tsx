@@ -1,7 +1,8 @@
 import { Armchair, Eye, Ticket, X } from "lucide-react";
-import { FILM, POSTER, PRICE, SHOW_TIME, nextShow, seatLabel } from "../cinema";
+import { PRICE, nextShow, seatLabel, type Film } from "../cinema";
 
 interface Props {
+  film: Film;
   selected: number | null;
   pending: boolean;
   offline: boolean;
@@ -11,8 +12,8 @@ interface Props {
   reserve: () => void;
 }
 
-export function Reservation({ selected, pending, loggedIn, offline, openView, clear, reserve }: Props) {
-  const show = nextShow();
+export function Reservation({ film, selected, pending, loggedIn, offline, openView, clear, reserve }: Props) {
+  const show = nextShow(undefined, film.time);
   const action = pending ? "Бронируем…" : selected && !loggedIn ? "Войти и забронировать" : "Забронировать";
   const disabled = !selected || pending || offline;
   return (
@@ -20,11 +21,11 @@ export function Reservation({ selected, pending, loggedIn, offline, openView, cl
       <div className="stub-top">
         <div className="stub-title"><h2>Ваш билет</h2><i aria-hidden="true" /></div>
         <div className="stub-film">
-          <img src={POSTER} alt="" />
+          <img src={film.poster} alt="" />
           <div>
-            <strong>{FILM}</strong>
-            <p>{show.day}, {show.date} · {SHOW_TIME}</p>
-            <p>Зал 1 · 2D · На русском</p>
+            <strong>{film.title}</strong>
+            <p>{show.day}, {show.date} · {film.time}</p>
+            <p>Зал {film.hall} · 2D · На русском</p>
           </div>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import { ArrowUpRight, Clock3, History, Ticket } from "lucide-react";
-import { FILM, PAYMENTS_ENABLED, POSTER, PRICE, seatLabel } from "../cinema";
+import { getFilm, PAYMENTS_ENABLED, PRICE, seatLabel } from "../cinema";
 import { formatClock, secondsLeft } from "../api";
 import type { MyBooking } from "../auth";
 import { useTick } from "../hooks";
+import { filmHref } from "../route";
 import { refundUntil, STATUS_LABEL } from "../messages";
 import { CancelButton } from "./CancelButton";
 
@@ -36,8 +37,8 @@ export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChange
         <div className="empty-wallet">
           <Ticket size={46} strokeWidth={1.45} aria-hidden="true" />
           <h2>Билетов пока нет</h2>
-          <p>Выберите место на схеме зала, чтобы забронировать билет.</p>
-          <a className="btn btn--primary" href="#/">Выбрать место</a>
+          <p>Выберите фильм на афише и забронируйте место.</p>
+          <a className="btn btn--primary" href="#/">Выбрать фильм</a>
         </div>
       ) : (
         <>
@@ -46,15 +47,16 @@ export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChange
           </p>
           <ul className="tickets">
             {current.map((b) => {
+              const film = getFilm(b.film_id);
               const until = refundUntil(b.paid_at, windowSeconds);
               return (
                 <li key={b.id} className={`ticket ticket--${b.status}`}>
-                  <img className="ticket-thumbnail" src={POSTER} loading="lazy" alt="" />
+                  <img className="ticket-thumbnail" src={film.poster} loading="lazy" alt="" />
                   <div className="ticket-body">
-                    <a className="ticket-film" href={`#/checkout/${b.id}`}>
-                      {FILM} <ArrowUpRight aria-hidden="true" size={18} />
+                    <a className="ticket-film" href={filmHref(film.id)}>
+                      {film.title} <ArrowUpRight aria-hidden="true" size={18} />
                     </a>
-                    <span>Зал 1 · {seatLabel(b.seat_id)}</span>
+                    <span>Зал {film.hall} · {seatLabel(b.seat_id)}</span>
                     <span className="ticket-meta" title={b.id}>Бронь № {b.id.slice(0, 8)} · {PRICE}</span>
                   </div>
                   <div className="ticket-state">
@@ -73,12 +75,12 @@ export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChange
                     {b.status === "held" && (
                       <>
                         <a className="btn btn--primary btn--small" href={`#/checkout/${b.id}`}>{PAYMENTS_ENABLED ? "Оплатить" : "Открыть бронь"}</a>
-                        <CancelButton id={b.id} seatId={b.seat_id} paid={false} label="Отменить" onDone={done} onError={say} />
+                        <CancelButton filmId={film.id} id={b.id} seatId={b.seat_id} paid={false} label="Отменить" onDone={done} onError={say} />
                       </>
                     )}
                     {b.status === "paid" && <a className="btn btn--small" href={`#/checkout/${b.id}`}>Открыть билет</a>}
                     {b.status === "paid" && (until || isAdmin) && (
-                      <CancelButton id={b.id} seatId={b.seat_id} paid onDone={done} onError={say} />
+                      <CancelButton filmId={film.id} id={b.id} seatId={b.seat_id} paid onDone={done} onError={say} />
                     )}
                   </span>
                 </li>

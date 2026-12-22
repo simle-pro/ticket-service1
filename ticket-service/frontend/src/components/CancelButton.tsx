@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { seatLabel } from "../cinema";
+import { getFilm, seatLabel } from "../cinema";
 import { me } from "../auth";
 import { cancelDone, cancelError } from "../messages";
 
 interface Props {
   id: string;
+  filmId?: number;
   seatId: number;
   paid: boolean;
   label?: string;
@@ -13,17 +14,18 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export function CancelButton({ id, seatId, paid, label, className = "btn btn--danger btn--small", onDone, onError }: Props) {
+export function CancelButton({ id, filmId, seatId, paid, label, className = "btn btn--danger btn--small", onDone, onError }: Props) {
   const [busy, setBusy] = useState(false);
   async function run() {
-    const location = seatLabel(seatId).toLowerCase();
+    const film = getFilm(filmId);
+    const location = `«${film.title}», ${seatLabel(seatId).toLowerCase()}`;
     const question = paid
       ? `Вернуть билет (${location})? Деньги вернутся, место станет свободным.`
       : `Отменить бронь (${location})? Место станет свободным.`;
     if (!window.confirm(question)) return;
     setBusy(true);
     try {
-      onDone(cancelDone(await me.cancel(id), seatId));
+      onDone(`«${film.title}». ${cancelDone(await me.cancel(id), seatId)}`);
     } catch (err) {
       onError(cancelError(err));
     } finally {
