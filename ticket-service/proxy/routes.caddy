@@ -1,0 +1,38 @@
+(guard) {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Cache-Control no-store
+	}
+	@ambiguous expression `{http.request.orig_uri}.matches("^[^?]*(%|[.][.]|//)")`
+	respond @ambiguous 404
+}
+
+(payment) {
+	@payment {
+		method POST
+		path_regexp pay ^/(bookings/[A-Za-z0-9_-]+/pay|webhooks/payment)$
+	}
+	reverse_proxy @payment payment-service:8000
+}
+
+(primary) {
+	route {
+		import guard
+		import payment
+
+		@read {
+			method GET
+			path_regexp read ^/(seats|bookings/[A-Za-z0-9_-]+)$
+		}
+		reverse_proxy @read booking-service:8000
+
+		@write {
+			method POST
+			path /bookings /test/reset
+		}
+		reverse_proxy @write booking-service:8000
+
+		respond 404
+	}
+}

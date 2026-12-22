@@ -1,0 +1,5 @@
+import /etc/caddy/routes.caddy
+
+:80 {
+	import primary
+}
