@@ -3,6 +3,12 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-22 — Yahyo (payment-service v0.3.0)
+**Что:** docs/RULES.md (правила 4, 5, 6, 7 для payment-service), docs/HANDOFF_YSUF.md (что нужно от booking-service, docker-compose, proxy, как проверить связку).
+**Зачем:** сдача: RULES.md обязателен; передача контракта напарнику.
+**Затронуто:** только docs.
+**Важно для напарника:** прочитать docs/HANDOFF_YSUF.md.
+
+## 2026-12-22 — Yahyo (payment-service v0.3.0)
 **Что:** нагрузочный сценарий `loadtest/locustfile_payment.py` (500 пользователей платят одну бронь + свои брони + webhook без токена), раздел payment в docs/TESTING.md.
 **Зачем:** неделя 3, «500 запросов, без 5xx», правило 4 под нагрузкой.
 **Затронуто:** loadtest/ (новый файл, `locustfile.py` Ysuf не трогал), docs/TESTING.md.
