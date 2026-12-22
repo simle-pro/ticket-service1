@@ -3,6 +3,12 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-22 — Yahyo (payment-service v0.3.0)
+**Что:** тесты от агента payment-tester: `tests/test_crash.py` (настоящий процесс uvicorn убивается SIGKILL посреди 18 параллельных `/pay`, после перезапуска сверка доводит всё до конца: 6 броней `paid`, 6 внешних платежей, ни одного второго списания и возврата); `tests/test_live_booking.py` (контракт 4.3 и полный путь оплаты против настоящего booking-service, запускается при `LIVE_BOOKING_URL`). Итого: 82 passed, 6 skipped (live).
+**Зачем:** ТЗ 6.6 («docker kill payment-service во время оплат»), проверка связки с booking-service.
+**Затронуто:** только тесты.
+**Важно для напарника:** когда booking-service будет готов — запусти `test_live_booking.py` (см. HANDOFF_YSUF.md).
+
+## 2026-12-22 — Yahyo (payment-service v0.3.0)
 **Что:** docs/RULES.md (правила 4, 5, 6, 7 для payment-service), docs/HANDOFF_YSUF.md (что нужно от booking-service, docker-compose, proxy, как проверить связку).
 **Зачем:** сдача: RULES.md обязателен; передача контракта напарнику.
 **Затронуто:** только docs.
