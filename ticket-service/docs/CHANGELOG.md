@@ -3,6 +3,12 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-22 — Yahyo (payment-service v0.3.0-dev)
+**Что:** `POST /internal/reset` (`app/routes/internal.py`): проверка `X-Team-Token` → 401; `TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY` с `lock_timeout` 5 с (до 3 попыток), иначе 409 «busy».
+**Зачем:** раздел 4.3 ТЗ (payment-service отдаёт), нужен для `/test/reset` booking-service.
+**Затронуто:** API (внутренний `POST /internal/reset`), DB (очистка всех таблиц payment_db).
+**Важно для напарника:** вызывать `/internal/reset` **после** коммита своей транзакции reset (иначе возможна взаимная блокировка: наш платёж ждёт ваш `confirm`, а TRUNCATE ждёт наш платёж). Ответ 200 `{"status":"ok"}`; при 409 — повторить.
+
+## 2026-12-22 — Yahyo (payment-service v0.3.0-dev)
 **Что:** фоновая сверка `app/reconciler.py` (запускается в lifespan, раз в `RECONCILE_INTERVAL_SECONDS`=5 с): платежи `creating`/`processing` старше `RECONCILE_AFTER_SECONDS`=10 с → `GET /payments?order_id=` → та же функция `handle_gateway_result`; `creating` без внешнего платежа дольше `CREATING_FAIL_AFTER_SECONDS`=30 с → `failed` (можно платить снова); недоделанные confirm / возвраты / mark-refunded повторяются; лишние успешные внешние платежи по брони возвращаются. Одновременно работает одна сверка (`pg_try_advisory_lock`), возраст считается по `now()` базы.
 **Зачем:** неделя 3, раздел 6.4 ТЗ, правила 6, 7 (потерянные webhook, падение посреди оплаты, недоделанные возвраты).
 **Затронуто:** новые переменные `RECONCILE_ENABLED`, `RECONCILE_INTERVAL_SECONDS`, `RECONCILE_AFTER_SECONDS`, `CREATING_FAIL_AFTER_SECONDS`.

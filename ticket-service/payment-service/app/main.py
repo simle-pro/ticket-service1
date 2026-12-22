@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app import __version__
 from app.config import Settings, get_settings
 from app import reconciler
-from app.routes import pay, webhooks
+from app.routes import internal, pay, webhooks
 from app.services import Services
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -49,6 +49,7 @@ def create_app(
     app.state.settings = settings
     app.include_router(pay.router)
     app.include_router(webhooks.router)
+    app.include_router(internal.router)
 
     @app.get("/health")
     async def health():
