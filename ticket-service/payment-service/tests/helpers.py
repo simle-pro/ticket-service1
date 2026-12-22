@@ -1,5 +1,3 @@
-import asyncio
-
 from sqlalchemy import select
 
 from app.models import OutgoingLog, Payment, WebhookLog

@@ -7,13 +7,13 @@ Every call carries X-Team-Token.
 """
 
 import uuid
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from app.http import LoggedClient, UpstreamUnavailable, json_or_none
 
-PAID = "paid"
-REFUND_REQUIRED = "refund_required"
-NOT_FOUND = "not_found"
+PAID: Literal["paid"] = "paid"
+REFUND_REQUIRED: Literal["refund_required"] = "refund_required"
+NOT_FOUND: Literal["not_found"] = "not_found"
 
 
 class BookingClient(LoggedClient):
@@ -39,7 +39,7 @@ class BookingClient(LoggedClient):
         result = data.get("result") if isinstance(data, dict) else None
         if resp.status_code != 200 or result not in (PAID, REFUND_REQUIRED):
             raise UpstreamUnavailable(f"confirm: HTTP {resp.status_code} result={result!r}")
-        return result
+        return cast(Literal["paid", "refund_required"], result)
 
     async def mark_refunded(self, booking_id: uuid.UUID, payment_id: uuid.UUID) -> Literal["ok", "not_found"]:
         resp = await self.request(

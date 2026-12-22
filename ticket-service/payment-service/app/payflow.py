@@ -21,7 +21,7 @@ async def known_external_ids(svc: Services, ids: list[str]) -> set[str]:
         return set()
     async with svc.sm() as s:
         rows = await s.scalars(select(Payment.external_payment_id).where(Payment.external_payment_id.in_(ids)))
-        return set(rows)
+        return {r for r in rows if r is not None}
 
 
 async def pick_unlinked(svc: Services, items: list[ExternalPayment]) -> ExternalPayment | None:
@@ -79,9 +79,10 @@ async def start_external_payment(svc: Services, payment_id: uuid.UUID, booking_i
             items = await svc.gateway.list_payments(order_id)
         except UpstreamUnavailable:
             return "unknown"
-        ext = await pick_unlinked(svc, items)
-        if ext is None:
+        unlinked = await pick_unlinked(svc, items)
+        if unlinked is None:
             return "unknown"  # maybe not visible yet: the reconciler checks again later
+        ext = unlinked
     if not await attach_external(svc, payment_id, ext.id):
         # our row is linked to another external payment (or gone): remember this one too, so its money
         # is never lost (succeeded -> confirm/refund, otherwise watched by the reconciler)
