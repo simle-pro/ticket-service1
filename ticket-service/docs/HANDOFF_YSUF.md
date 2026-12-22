@@ -119,3 +119,6 @@ booking-service уложись в `max_connections` (по умолчанию 100
 
 Проверь у себя: `docker compose up --build`, затем открой `http://127.0.0.1:8080/`.
 
+## 8. Деплой на сервер с nginx
+`student7` и `student8` стоят за Cloudflare, а на сервере уже работает nginx: сейчас на домены отвечают старые Next.js и Django. Поэтому Caddy не может сам занять 80/443. Я добавил режим «за nginx», описан в `docs/DEPLOY.md`, раздел «Сервер, где уже работает nginx». На сервере достаточно заполнить `.env` и запустить `sh scripts/deploy-nginx.sh`. Твой `compose.prod.yml` я не трогал, он остаётся для сервера без nginx.
+
