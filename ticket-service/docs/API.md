@@ -23,6 +23,20 @@ _Заполняет Ysuf: `GET /seats`, `POST /bookings`, `GET /bookings/{id}`, 
 Внутри: внешний `POST {PAYMENT_URL}/payments` `{"order_id": "<booking_id>", "amount": 100}` с `X-Team-Token`.
 Если платёжка не ответила — `GET {PAYMENT_URL}/payments?order_id=<booking_id>`; второй POST только если там пусто.
 
+### `POST /webhooks/payment`
+Вызывает внешняя платёжка. Заголовок `X-Team-Token` обязателен.
+Тело (разбор терпимый): `{"payment_id": "<внешний id>", "order_id": "<booking_id>", "status": "succeeded" | "failed"}`;
+вместо `payment_id` принимается `id` / `external_payment_id`. Без `order_id` — ищем бронь по нашему платежу.
+
+| Код | Когда |
+|---|---|
+| 200 `{"status": "ok", "result": "..."}` | обработан, повтор (`already_final`), не финальный статус (`ignored`) или отложен до сверки (`*_deferred`, `busy`) |
+| 401 | нет или неверный `X-Team-Token` (webhook всё равно записан в `webhook_log`) |
+| 404 | `order_id` неизвестен booking-service (или не UUID) |
+| 400 | тело не JSON-объект или нет `order_id` |
+
+`result`: `paid`, `failed`, `refund_done`, `already_final`, `confirm_deferred`, `refund_deferred`, `mark_refunded_deferred`, `busy`, `unknown_payment`, `error_deferred`.
+
 ## 3. Внутренний контракт между сервисами (раздел 4.3 ТЗ)
 Только внутри docker-сети, прокси `/internal/*` наружу не пропускает.
 **Каждый** внутренний запрос несёт заголовок `X-Team-Token: <TEAM_TOKEN>`. Без него или с неверным → **401**.

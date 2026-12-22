@@ -2,6 +2,12 @@
 
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
+## 2026-12-22 — Yahyo (payment-service v0.2.0)
+**Что:** `POST /webhooks/payment` (`app/routes/webhooks.py`): 1) сначала запись в `webhook_log` (сырое тело, заголовки без токена); 2) `X-Team-Token` → 401; 3) `order_id` неизвестен booking-service → 404; 4–5) общая функция `handle_gateway_result` (FOR UPDATE, финальный платёж → ничего); 6) 200. Плохое тело → 400, любая внутренняя ошибка → 200 + «доделает сверка», никогда не 5xx. Версия сервиса 0.2.0.
+**Зачем:** неделя 2, раздел 6.3 ТЗ, правила 4, 5.
+**Затронуто:** API (публичный `POST /webhooks/payment`).
+**Важно для напарника:** прокси должен направлять `POST /webhooks/payment` в payment-service; webhook проверяет бронь через `GET /internal/bookings/{id}`.
+
 ## 2026-12-22 — Yahyo (payment-service v0.2.0-dev)
 **Что:** общая функция обработки результата платежа `app/processing.py:handle_gateway_result` — её вызывают webhook, `/pay` и сверка. Поиск платежа по `external_payment_id`, иначе по `order_id` (активный платёж брони). Каждый шаг — отдельная транзакция с `SELECT … FOR UPDATE`: `succeeded` → `confirm` → `paid` (`counted=true`) или `refund_required` (`needs_refund=true`) → `POST /refunds` → `refunded` → `mark-refunded`. `failed` → платёж `failed`, бронь не трогаем. Финальный платёж → ничего не делаем.
 **Зачем:** неделя 2, разделы 6.3–6.4 ТЗ, правила 4, 5, 7.
