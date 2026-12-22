@@ -20,6 +20,13 @@ class BookingOut(BaseModel):
     expires_at: datetime
 
 
+class AdminBookingOut(BookingOut):
+    created_at: datetime
+    paid_payment_id: str | None
+    paid_at: datetime | None
+    valid_until: datetime | None
+
+
 class ReserveBody(BaseModel):
     seat_id: int = Field(strict=True)
 

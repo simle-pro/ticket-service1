@@ -2,9 +2,10 @@ from secrets import compare_digest
 from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from app.api.schemas import (
+    AdminBookingOut,
     BookingOut,
     ConfirmationOut,
     PaymentBody,
@@ -59,6 +60,13 @@ async def reserve(body: ReserveBody, service: Service) -> Booking:
     if not 1 <= body.seat_id <= 2_147_483_647:
         raise NotFound("Seat not found")
     return await service.reserve(body.seat_id)
+
+
+@protected.get("/internal/bookings", response_model=list[AdminBookingOut])
+async def recent_bookings(
+    service: Service, limit: Annotated[int, Query(ge=1, le=1000)] = 200
+) -> list[Booking]:
+    return await service.recent(limit)
 
 
 @public.get("/bookings/{booking_id}", response_model=BookingOut)

@@ -74,6 +74,12 @@ class BookingService:
             current = booking.expire(await repo.now()).mark_refunded()
             await _apply_change(repo, booking, current)
 
+    async def recent(self, limit: int) -> list[Booking]:
+        # Read-only view for the admin page: expiry is applied to the answer, not written.
+        async with self.transaction() as repo:
+            now = await repo.now()
+            return [booking.expire(now) for booking in await repo.list_bookings(limit)]
+
     async def reset(self, seats: int, hold_seconds: int) -> None:
         async with self.transaction(exclusive=True) as repo:
             await repo.reset(seats, hold_seconds)

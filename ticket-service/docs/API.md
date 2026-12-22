@@ -90,3 +90,12 @@
 | Метод | Путь | Тело | Ответ |
 |---|---|---|---|
 | POST | `/internal/reset` | — | 200 `{"status": "ok"}`, очищает таблицы payment_db / 401 без токена / 409 `{"detail": "busy, retry"}`, если 3 раза не удалось взять блокировку (повторить) |
+
+### 3.3. Списки для админки (вызывает auth-service, только с `X-Team-Token`)
+Добавлены поверх контракта 4.3, существующие пути не менялись. Наружу через прокси не открыты.
+
+| Сервис | Запрос | Ответ |
+|---|---|---|
+| booking-service | `GET /internal/bookings?limit=200` (1–1000) | 200, массив броней, новые сверху: `{id, seat_id, status, expires_at, created_at, paid_payment_id, paid_at, valid_until}`. Статус с учётом истечения (только в ответе, в БД не пишется). 401 без токена, 422 при неверном `limit` |
+| payment-service | `GET /internal/payments?limit=200&booking_id=<uuid>` | 200 `{"payments": [{id, booking_id, external_payment_id, status, counted, needs_refund, booking_marked_refunded, created_at, updated_at}]}`, новые сверху. Неверный `booking_id` → пустой список. 401 без токена, 503 если база недоступна |
+
