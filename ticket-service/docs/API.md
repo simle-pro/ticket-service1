@@ -115,6 +115,7 @@
 | `POST /api/bookings` `{"seat_id"}` | вошедший | как `POST /bookings` (201/404/409), бронь запоминается за пользователем |
 | `GET /api/bookings/{id}` | владелец или админ | как `GET /bookings/{id}`; чужая бронь → 404 |
 | `POST /api/bookings/{id}/pay` | владелец или админ | как `POST /bookings/{id}/pay` (202/404/409) |
+| *(команда, не HTTP)* `python -m app.createsuperuser` | в контейнере | создать админа или повысить пользователя, см. DEPLOY.md |
 | `POST /api/auth/password` `{"old_password","new_password"}` | вошедший | 200. 400 неверный текущий пароль, 422 новый короче 8, 429 после 5 ошибок за минуту |
 | `POST /api/bookings/{id}/cancel` | владелец или админ | 200 `{status, refund: null \| "refunded" \| "refunding" \| "pending"}`. Покупатель: неоплаченную — пока идёт таймер, оплаченную — в течение `CANCEL_WINDOW_SECONDS` (20 мин) после оплаты, деньги возвращаются. Админ: любую, без ограничения. 409 `detail` «только в течение 20 минут» или «уже нельзя отменить», 503 если сервис зала недоступен (ничего не отменено) |
 | `GET /api/me/bookings` | вошедший | 200 `{"bookings": [{id, seat_id, status, expires_at, created_at, paid_at, cancelled_at, refunded_payment}], "cancel_window_seconds": 1200}`, новые сверху; брони, удалённые сбросом зала, исчезают |
