@@ -3,7 +3,7 @@ from uuid import UUID
 
 from app.application.errors import NotFound, SeatBusy
 from app.application.ports import BookingRepository, PaymentGateway, Transactions
-from app.domain.models import Booking, Confirmation, Seat, SeatStatus
+from app.domain.models import Booking, CancelOutcome, Confirmation, Seat, SeatStatus
 
 
 async def _locked_booking(repo: BookingRepository, booking_id: UUID) -> Booking:
@@ -73,6 +73,15 @@ class BookingService:
             booking = await _locked_booking(repo, booking_id)
             current = booking.expire(await repo.now()).mark_refunded()
             await _apply_change(repo, booking, current)
+
+    async def cancel(
+        self, booking_id: UUID, window_seconds: int | None
+    ) -> tuple[Booking, CancelOutcome]:
+        async with self.transaction() as repo:
+            booking = await _locked_booking(repo, booking_id)
+            updated, outcome = booking.cancel(await repo.now(), window_seconds)
+            await _apply_change(repo, booking, updated)
+            return updated, outcome
 
     async def recent(self, limit: int) -> list[Booking]:
         # Read-only view for the admin page: expiry is applied to the answer, not written.

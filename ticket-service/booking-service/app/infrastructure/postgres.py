@@ -68,6 +68,8 @@ def _booking(row: asyncpg.Record | None) -> Booking | None:
         paid_payment_id=row["paid_payment_id"],
         paid_at=row["paid_at"],
         valid_until=row["valid_until"],
+        refund_payment_id=row["refund_payment_id"],
+        cancelled_at=row["cancelled_at"],
     )
 
 
@@ -135,13 +137,16 @@ class PostgresRepository:
     async def update(self, booking: Booking) -> None:
         await self.db.execute(
             """UPDATE bookings SET status = $2, is_active = $3, paid_payment_id = $4,
-               paid_at = $5, valid_until = $6 WHERE id = $1""",
+               paid_at = $5, valid_until = $6, refund_payment_id = $7, cancelled_at = $8
+               WHERE id = $1""",
             booking.id,
             booking.status,
             booking.is_active,
             booking.paid_payment_id,
             booking.paid_at,
             booking.valid_until,
+            booking.refund_payment_id,
+            booking.cancelled_at,
         )
 
     async def release_due(self) -> None:

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
+from app.cancel import cancel_booking
 from app.db import ADMIN, User, UserBooking
 from app.deps import CurrentUser, Services, Svc, parse_uuid
 from app.upstream import UpstreamDown, body_of
@@ -61,19 +62,56 @@ async def pay(booking_id: str, user: CurrentUser, svc: Svc) -> JSONResponse:
     return JSONResponse(status_code=resp.status_code, content=body_of(resp))
 
 
+@router.post("/bookings/{booking_id}/cancel")
+async def cancel(booking_id: str, user: CurrentUser, svc: Svc) -> JSONResponse:
+    """The owner: an unpaid hold at any time, a paid ticket within the cancel window (money back).
+    An admin: any booking, no time limit."""
+    bid = parse_uuid(booking_id)
+    await _check_owner(svc, user, bid)
+    window = None if user.role == ADMIN else svc.settings.cancel_window_seconds
+    code, data = await cancel_booking(svc, bid, window)
+    if code == 409:
+        minutes = svc.settings.cancel_window_seconds // 60
+        detail = (
+            f"Билет можно вернуть только в течение {minutes} минут после оплаты"
+            if data.get("reason") == "too_late"
+            else "Эту бронь уже нельзя отменить"
+        )
+        return JSONResponse(status_code=409, content={"detail": detail, "reason": data.get("reason")})
+    if code == 404:
+        return JSONResponse(status_code=404, content={"detail": "Бронь не найдена"})
+    return JSONResponse(status_code=code, content=data)
+
+
+def _iso(value: object) -> str | None:
+    return value.isoformat().replace("+00:00", "Z") if hasattr(value, "isoformat") else None  # type: ignore[union-attr]
+
+
 async def live_bookings(svc: Services, links: list[UserBooking]) -> list[dict]:
-    """Current state of linked bookings; links to bookings deleted by a hall reset are removed."""
+    """Current state of linked bookings with payment and cancel times; links to bookings deleted
+    by a hall reset are removed."""
     sem = asyncio.Semaphore(10)
     token = {"X-Team-Token": svc.settings.team_token}
 
     async def one(link: UserBooking) -> dict | None:
         async with sem:
-            resp = await svc.booking.request("GET", f"/internal/bookings/{link.booking_id}", headers=token)
+            resp = await svc.booking.request("GET", f"/internal/bookings/{link.booking_id}/details", headers=token)
         if resp.status_code == 404:
             return None
         if resp.status_code != 200:
             raise UpstreamDown("booking")
-        return {**body_of(resp), "created_at": link.created_at.isoformat().replace("+00:00", "Z")}
+        d = body_of(resp)
+        return {
+            "id": d.get("id"),
+            "seat_id": d.get("seat_id"),
+            "status": d.get("status"),
+            "expires_at": d.get("expires_at"),
+            "created_at": _iso(link.created_at),
+            "paid_at": d.get("paid_at"),
+            "cancelled_at": d.get("cancelled_at"),
+            # was it paid before the cancel: then the money is (being) returned
+            "refunded_payment": bool(d.get("refund_payment_id")),
+        }
 
     results = await asyncio.gather(*(one(link) for link in links))
     gone = [link.booking_id for link, r in zip(links, results, strict=True) if r is None]
@@ -91,4 +129,4 @@ async def my_bookings(user: CurrentUser, svc: Svc) -> dict:
                 select(UserBooking).where(UserBooking.user_id == user.id).order_by(UserBooking.created_at.desc()).limit(100)
             )
         )
-    return {"bookings": await live_bookings(svc, links)}
+    return {"bookings": await live_bookings(svc, links), "cancel_window_seconds": svc.settings.cancel_window_seconds}

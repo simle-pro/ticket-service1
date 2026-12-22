@@ -57,3 +57,24 @@ async def login(body: LoginBody, svc: Svc) -> dict:
 @router.get("/me")
 async def me(user: CurrentUser) -> dict:
     return public_user(user)
+
+
+class PasswordBody(BaseModel):
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/password")
+async def change_password(body: PasswordBody, user: CurrentUser, svc: Svc) -> dict:
+    key = user.username_key
+    if svc.limiter.blocked(key):
+        raise HTTPException(429, "Слишком много попыток. Подождите минуту.")
+    if not await verify_password(body.old_password, user.password_hash):
+        svc.limiter.fail(key)
+        raise HTTPException(400, "Текущий пароль указан неверно")
+    new_hash = await hash_password(body.new_password)
+    async with svc.sm() as s, s.begin():
+        row = await s.get(User, user.id, with_for_update=True)
+        if row is not None:
+            row.password_hash = new_hash
+    return {"status": "ok"}

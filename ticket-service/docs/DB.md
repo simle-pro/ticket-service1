@@ -20,15 +20,19 @@
 | --- | --- | --- |
 | `id` | uuid PK | UUIDv4, создаётся заново даже после сброса |
 | `seat_id` | integer NOT NULL FK | Ссылка на `seats.id` |
-| `status` | text NOT NULL | CHECK допускает `held`, `paid`, `expired` и `refunded` |
+| `status` | text NOT NULL | CHECK `ck_booking_status_v2`: `held`, `paid`, `expired`, `refunded`, `cancelled` |
 | `expires_at` | timestamptz NOT NULL | Крайний срок оплаты |
 | `created_at` | timestamptz NOT NULL | Время создания по часам PostgreSQL |
 | `paid_payment_id` | text NULL | Локальный идентификатор засчитанного платежа Яхьё |
 | `paid_at` | timestamptz NULL | Момент успешного подтверждения |
 | `valid_until` | timestamptz NULL | Конец билета. Для бессрочного билета остаётся NULL |
 | `is_active` | boolean NOT NULL | Удерживает ли эта запись место до освобождения |
+| `refund_payment_id` | text NULL | У отменённого оплаченного билета: платёж, который нужно вернуть. `paid_at` при этом сохраняется для истории |
+| `cancelled_at` | timestamptz NULL | Когда бронь отменил покупатель или админ |
 
-`ck_booking_activity` требует активности для `held` и запрещает её для `expired` и `refunded`. У `paid` флаг зависит от срока билета. `ck_booking_payment` проверяет наличие платежа и времени оплаты только у `paid`, а также порядок дат.
+`ck_booking_activity_v2` требует активности для `held` и запрещает её для `expired`, `refunded` и `cancelled`. У `paid` флаг зависит от срока билета. `ck_booking_payment_v2` проверяет наличие платежа и времени оплаты у `paid`, порядок дат, и разрешает `paid_at` у неоплаченного статуса только вместе с `refund_payment_id` (билет вернули).
+
+Старая база обновляется сама при старте: `schema.sql` добавляет две колонки и один раз заменяет старые CHECK на `_v2`.
 
 | Индекс | Колонки и условие | Назначение |
 | --- | --- | --- |
@@ -120,6 +124,7 @@ creating ──(внешний POST /payments ок)──► processing ──we
 |---|---|
 | `users` | `id` uuid PK, `username`, `username_key` (lower, UNIQUE), `password_hash` (scrypt n=2^14, r=8, p=1, соль 16 байт), `role` (`buyer`/`admin`, CHECK), `blocked`, `created_at` |
 | `user_bookings` | `booking_id` uuid PK, `user_id` → users (CASCADE, индекс), `seat_id`, `created_at` — чья бронь; сама бронь хранится в booking_db |
+| `cancel_jobs` | `booking_id` uuid PK, `window_seconds` (NULL — без ограничения), `attempts`, `updated_at` — отмена, у которой ещё не вернули деньги; фоновая задача повторяет её каждые 10 с |
 
 Если `postgres_data` создан до появления auth-service, `init.sql` больше не запускается. Тогда базу нужно создать вручную один раз:
 ```sh

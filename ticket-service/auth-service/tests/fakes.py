@@ -18,6 +18,7 @@ class FakeHall:
     def reset(self, seats: int) -> None:
         self.seats = {i: "free" for i in range(1, seats + 1)}
         self.bookings: dict[str, dict] = {}
+        self.extra: dict[str, dict] = {}  # paid_at / payment ids, as booking-service keeps them
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
@@ -48,6 +49,32 @@ class FakeHall:
             items = [{**b, "created_at": "2027-01-01T00:00:00Z", "paid_payment_id": None, "paid_at": None, "valid_until": None}
                      for b in reversed(list(self.bookings.values()))]
             return httpx.Response(200, json=items)
+        if path.startswith("/internal/bookings/") and path.endswith("/cancel"):
+            bid = path.split("/")[3]
+            b = self.bookings.get(bid)
+            if b is None:
+                return httpx.Response(404, json={"detail": "Booking not found"})
+            x = self.extra.setdefault(bid, {})
+            window = json.loads(request.content).get("window_seconds")
+            if b["status"] == "cancelled" or (b["status"] == "refunded" and x.get("refund_payment_id")):
+                return httpx.Response(200, json={"result": "cancelled", "status": b["status"], "payment_id": x.get("refund_payment_id")})
+            if b["status"] == "paid":
+                if window is not None and x.get("paid_ago", 0) > window:
+                    return httpx.Response(409, json={"detail": "late", "reason": "too_late"})
+                x["refund_payment_id"] = x.pop("paid_payment_id")
+            elif b["status"] != "held":
+                return httpx.Response(409, json={"detail": "no", "reason": "not_cancellable"})
+            b["status"] = "cancelled"
+            self.seats[b["seat_id"]] = "free"
+            return httpx.Response(200, json={"result": "cancelled", "status": "cancelled", "payment_id": x.get("refund_payment_id")})
+        if path.startswith("/internal/bookings/") and path.endswith("/details"):
+            bid = path.split("/")[3]
+            b = self.bookings.get(bid)
+            if b is None:
+                return httpx.Response(404, json={"detail": "Booking not found"})
+            x = self.extra.get(bid, {})
+            return httpx.Response(200, json={**b, "created_at": "2027-01-01T00:00:00Z", "paid_at": x.get("paid_at"),
+                                             "cancelled_at": None, "refund_payment_id": x.get("refund_payment_id")})
         for prefix in ("/internal/bookings/", "/bookings/"):
             if path.startswith(prefix):
                 b = self.bookings.get(path.removeprefix(prefix))
@@ -59,9 +86,20 @@ class FakePayments:
     def __init__(self, hall: FakeHall) -> None:
         self.hall = hall
         self.pays: list[str] = []
+        self.refunds: list[tuple[str, str]] = []
+        self.down = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if self.down:
+            raise httpx.ConnectError("down", request=request)
+        if path.startswith("/internal/bookings/") and path.endswith("/refund"):
+            bid = path.split("/")[3]
+            pid = json.loads(request.content)["payment_id"]
+            if (bid, pid) not in self.refunds:
+                self.refunds.append((bid, pid))
+            self.hall.bookings[bid]["status"] = "refunded"
+            return httpx.Response(200, json={"result": "refunded", "step": "refund_done"})
         if path == "/internal/payments":
             if request.headers.get("x-team-token") != TOKEN:
                 return httpx.Response(401, json={"detail": "invalid token"})
@@ -77,3 +115,10 @@ class FakePayments:
                 self.pays.append(bid)
             return httpx.Response(202, json=b)
         return httpx.Response(404, json={"detail": "Not Found"})
+
+
+def sell(hall: FakeHall, booking_id: str, paid_ago: int = 0) -> None:
+    """The payment went through: the booking is paid, as after a real webhook."""
+    hall.bookings[booking_id]["status"] = "paid"
+    hall.seats[hall.bookings[booking_id]["seat_id"]] = "sold"
+    hall.extra[booking_id] = {"paid_payment_id": f"pay-{booking_id[:8]}", "paid_at": "2027-01-01T00:01:00Z", "paid_ago": paid_ago}

@@ -97,6 +97,9 @@
 | Сервис | Запрос | Ответ |
 |---|---|---|
 | booking-service | `GET /internal/bookings?limit=200` (1–1000) | 200, массив броней, новые сверху: `{id, seat_id, status, expires_at, created_at, paid_payment_id, paid_at, valid_until}`. Статус с учётом истечения (только в ответе, в БД не пишется). 401 без токена, 422 при неверном `limit` |
+| booking-service | `GET /internal/bookings/{id}/details` | 200, одна бронь в том же формате + `refund_payment_id`, `cancelled_at`. 404 если нет |
+| booking-service | `POST /internal/bookings/{id}/cancel` `{"window_seconds": 1200 \| null}` | 200 `{result: "cancelled", status, payment_id}`. `held` → `cancelled`, место свободно. `paid` → `cancelled`, только если с оплаты прошло не больше `window_seconds` (`null` — без ограничения); `payment_id` — что вернуть. Повтор → тот же ответ. 409 `{reason: "too_late"}` или `{reason: "not_cancellable"}` (истекла, уже возвращена). 404 если нет |
+| payment-service | `POST /internal/bookings/{id}/refund` `{"payment_id"}` | Засчитанный платёж становится «нужен возврат» и идёт обычным путём: `POST /refunds` в шлюз, затем `mark-refunded` в booking-service (бронь → `refunded`). 200 `{result: "refunded" \| "refunding"}`; если шлюз недоступен, возврат доделает reconciler. Повтор не возвращает деньги второй раз. 404 чужой платёж, 409 платёж не оплачен |
 | payment-service | `GET /internal/payments?limit=200&booking_id=<uuid>` | 200 `{"payments": [{id, booking_id, external_payment_id, status, counted, needs_refund, booking_marked_refunded, created_at, updated_at}]}`, новые сверху. Неверный `booking_id` → пустой список. 401 без токена, 503 если база недоступна |
 
 ## 4. API аккаунтов (auth-service, `/api/*`, только на student7)
@@ -112,7 +115,9 @@
 | `POST /api/bookings` `{"seat_id"}` | вошедший | как `POST /bookings` (201/404/409), бронь запоминается за пользователем |
 | `GET /api/bookings/{id}` | владелец или админ | как `GET /bookings/{id}`; чужая бронь → 404 |
 | `POST /api/bookings/{id}/pay` | владелец или админ | как `POST /bookings/{id}/pay` (202/404/409) |
-| `GET /api/me/bookings` | вошедший | 200 `{"bookings": [{id, seat_id, status, expires_at, created_at}]}`, новые сверху; брони, удалённые сбросом зала, исчезают |
+| `POST /api/auth/password` `{"old_password","new_password"}` | вошедший | 200. 400 неверный текущий пароль, 422 новый короче 8, 429 после 5 ошибок за минуту |
+| `POST /api/bookings/{id}/cancel` | владелец или админ | 200 `{status, refund: null \| "refunded" \| "refunding" \| "pending"}`. Покупатель: неоплаченную — пока идёт таймер, оплаченную — в течение `CANCEL_WINDOW_SECONDS` (20 мин) после оплаты, деньги возвращаются. Админ: любую, без ограничения. 409 `detail` «только в течение 20 минут» или «уже нельзя отменить», 503 если сервис зала недоступен (ничего не отменено) |
+| `GET /api/me/bookings` | вошедший | 200 `{"bookings": [{id, seat_id, status, expires_at, created_at, paid_at, cancelled_at, refunded_payment}], "cancel_window_seconds": 1200}`, новые сверху; брони, удалённые сбросом зала, исчезают |
 | `GET /api/admin/overview` | админ | `{seats: {total, free, held, sold}, users: {total, admins}}` |
 | `GET /api/admin/bookings?limit=` | админ | все брони (раздел 3.3) + `username` (`null` — бронь через API без аккаунта) |
 | `GET /api/admin/payments?limit=` | админ | все платежи (раздел 3.3) + `username`, `seat_id` |

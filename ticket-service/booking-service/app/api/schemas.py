@@ -25,6 +25,20 @@ class AdminBookingOut(BookingOut):
     paid_payment_id: str | None
     paid_at: datetime | None
     valid_until: datetime | None
+    refund_payment_id: str | None
+    cancelled_at: datetime | None
+
+
+class CancelBody(BaseModel):
+    # None: no time limit (admin). Otherwise a paid booking is cancelled
+    # only this long after payment.
+    window_seconds: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
+
+
+class CancelOut(BaseModel):
+    result: str
+    status: BookingStatus
+    payment_id: str | None
 
 
 class ReserveBody(BaseModel):

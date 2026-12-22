@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
-from app.db import ADMIN, User, UserBooking
+from app.db import ADMIN, CancelJob, User, UserBooking
 from app.deps import AdminUser, Services, Svc, public_user
 from app.upstream import body_of
 
@@ -41,7 +41,7 @@ async def overview(_: AdminUser, svc: Svc) -> dict:
     async with svc.sm() as s:
         users = await s.scalar(select(func.count()).select_from(User))
         admins = await s.scalar(select(func.count()).select_from(User).where(User.role == ADMIN))
-    count = lambda st: sum(1 for x in seats if x.get("status") == st)  # noqa: E731
+    count = lambda st: sum(1 for x in seats if x.get("status") == st)
     return {
         "seats": {"total": len(seats), "free": count("free"), "held": count("held"), "sold": count("sold")},
         "users": {"total": users, "admins": admins},
@@ -119,6 +119,7 @@ async def reset(body: ResetBody, _: AdminUser, svc: Svc) -> JSONResponse:
     if resp.status_code == 200:
         async with svc.sm() as s, s.begin():
             await s.execute(delete(UserBooking))
+            await s.execute(delete(CancelJob))
     return JSONResponse(status_code=resp.status_code, content=body_of(resp))
 
 

@@ -324,7 +324,47 @@ async def test_internal_booking_list(hall):
         "paid_payment_id",
         "paid_at",
         "valid_until",
+        "refund_payment_id",
+        "cancelled_at",
     }
     limited = await client.get("/internal/bookings?limit=1", headers=TOKEN)
     assert len(limited.json()) == 1
     assert (await client.get("/internal/bookings?limit=0", headers=TOKEN)).status_code == 422
+
+
+async def test_cancel_held_and_paid(hall):
+    client = hall.client
+    path = "/internal/bookings/{}/cancel"
+    held = await hall.reserve(1)
+    assert (await client.post(path.format(held["id"]), json={})).status_code == 401
+    r = await client.post(path.format(held["id"]), json={"window_seconds": 1200}, headers=TOKEN)
+    assert r.status_code == 200
+    assert r.json() == {"result": "cancelled", "status": "cancelled", "payment_id": None}
+    assert await hall.seat(1) == "free" and await hall.status(held["id"]) == "cancelled"
+    assert await hall.confirm(held["id"], "late") == "refund_required"
+    again = await hall.reserve(1)  # the seat can be sold again
+
+    paid = await hall.reserve(2)
+    assert await hall.confirm(paid["id"], "pay-2") == "paid"
+    await hall.pool.execute(
+        "UPDATE bookings SET paid_at = now() - interval '21 minutes' WHERE id = $1",
+        UUID(paid["id"]),
+    )
+    late = await client.post(path.format(paid["id"]), json={"window_seconds": 1200}, headers=TOKEN)
+    assert late.status_code == 409 and late.json()["reason"] == "too_late"
+    assert await hall.seat(2) == "sold"
+    r = await client.post(path.format(paid["id"]), json={"window_seconds": None}, headers=TOKEN)
+    assert r.json() == {"result": "cancelled", "status": "cancelled", "payment_id": "pay-2"}
+    assert await hall.seat(2) == "free"
+    details = await client.get(f"/internal/bookings/{paid['id']}/details", headers=TOKEN)
+    assert details.json()["refund_payment_id"] == "pay-2" and details.json()["paid_at"]
+    await hall.refund(paid["id"], "pay-2")
+    assert await hall.status(paid["id"]) == "refunded"
+    repeat = await client.post(path.format(paid["id"]), json={}, headers=TOKEN)
+    assert repeat.json()["payment_id"] == "pay-2"
+
+    await hall.expire_hold(again["id"])
+    gone = await client.post(path.format(again["id"]), json={}, headers=TOKEN)
+    assert gone.status_code == 409 and gone.json()["reason"] == "not_cancellable"
+    missing = await client.post(path.format(uuid4()), json={}, headers=TOKEN)
+    assert missing.status_code == 404

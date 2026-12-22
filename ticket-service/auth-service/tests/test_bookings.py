@@ -25,7 +25,7 @@ async def test_strangers_cannot_touch_my_booking(client, pay):
     bid = (await client.post("/api/bookings", json={"seat_id": 1}, headers=alice)).json()["id"]
     assert (await client.get(f"/api/bookings/{bid}", headers=bob)).status_code == 404
     assert (await client.post(f"/api/bookings/{bid}/pay", headers=bob)).status_code == 404
-    assert (await client.get("/api/me/bookings", headers=bob)).json() == {"bookings": []}
+    assert (await client.get("/api/me/bookings", headers=bob)).json()["bookings"] == []
     assert (await client.post("/api/bookings/not-a-uuid/pay", headers=bob)).status_code == 404
     assert pay.pays == []
     admin = await login(client, *ADMIN)  # the admin can do everything
@@ -36,7 +36,7 @@ async def test_hall_reset_drops_old_bookings(client, hall):
     me = await signup(client, "alice")
     await client.post("/api/bookings", json={"seat_id": 1}, headers=me)
     hall.reset(10)  # e.g. the autotest called /test/reset directly
-    assert (await client.get("/api/me/bookings", headers=me)).json() == {"bookings": []}
+    assert (await client.get("/api/me/bookings", headers=me)).json()["bookings"] == []
 
 
 async def test_upstream_down_is_503(client, hall):

@@ -49,6 +49,19 @@ class UserBooking(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class CancelJob(Base):
+    """A cancel that is not finished yet: the booking may already be cancelled, but the money
+    is not refunded (payment-service was down). Retried in the background until done."""
+
+    __tablename__ = "cancel_jobs"
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # None: no time limit (admin)
+    window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 def make_engine(url: str, pool_size: int = 10, max_overflow: int = 10) -> AsyncEngine:
     return create_async_engine(
         url,
