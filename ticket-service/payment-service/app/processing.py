@@ -22,7 +22,7 @@ import logging
 import uuid
 
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.booking_client import PAID
@@ -87,15 +87,22 @@ async def _resolve_payment(
                 select(Payment.id).where(Payment.booking_id == booking_id).order_by(Payment.created_at.desc()).limit(1)
             )
 
-    # An external payment we never linked (e.g. the gateway created a duplicate). Money matters only if it
-    # succeeded: record it so it goes through confirm -> refund like any other payment (rule 7).
-    if gw_status != GW_SUCCEEDED:
-        return None
+    # An external payment we never linked (e.g. the gateway created a duplicate). We record it anyway:
+    # succeeded -> goes through confirm -> refund like any other payment (rule 7);
+    # pending/failed -> stored as 'failed' with its external id, so a later 'succeeded' for it is not lost (D-P13)
+    # and the reconciler keeps an eye on it.
+    return await record_unlinked_external(svc, booking_id, external_id, gw_status)
+
+
+async def record_unlinked_external(
+    svc: Services, booking_id: uuid.UUID, external_id: str, gw_status: str
+) -> uuid.UUID | None:
+    status = SUCCEEDED if gw_status == GW_SUCCEEDED else FAILED
     try:
         async with svc.sm() as s, s.begin():
-            row = Payment(id=uuid.uuid4(), booking_id=booking_id, external_payment_id=external_id, status=SUCCEEDED)
+            row = Payment(id=uuid.uuid4(), booking_id=booking_id, external_payment_id=external_id, status=status)
             s.add(row)
-        log.warning("recorded unknown succeeded external payment %s for booking %s", external_id, booking_id)
+        log.warning("recorded unlinked external payment %s (%s) for booking %s", external_id, gw_status, booking_id)
         return row.id
     except IntegrityError:  # a parallel duplicate recorded it first
         async with svc.sm() as s:
@@ -156,7 +163,9 @@ async def _mark_refunded(svc: Services, p: Payment) -> tuple[str, bool]:
     return "refund_done", False
 
 
-async def _step(svc: Services, payment_id: uuid.UUID, gw_status: str) -> tuple[str, bool]:
+async def _step(
+    svc: Services, payment_id: uuid.UUID, gw_status: str, named_external_id: str | None
+) -> tuple[str, bool]:
     """One transaction. Returns (result, continue?)."""
     async with svc.sm() as s, s.begin():
         p = await _lock(s, svc, payment_id)
@@ -165,7 +174,13 @@ async def _step(svc: Services, payment_id: uuid.UUID, gw_status: str) -> tuple[s
 
         # A payment we already gave up on (e.g. reconciler: 'creating' too long) turned out to be paid:
         # the money is taken, so it must go through confirm/refund like any other (rule 7).
-        if p.status == FAILED and gw_status == GW_SUCCEEDED and p.external_payment_id is not None:
+        # Only when the gateway named exactly this external payment.
+        if (
+            p.status == FAILED
+            and gw_status == GW_SUCCEEDED
+            and p.external_payment_id is not None
+            and p.external_payment_id == named_external_id
+        ):
             p.status = SUCCEEDED
             return await _confirm(svc, s, p)
 
@@ -189,13 +204,15 @@ async def _step(svc: Services, payment_id: uuid.UUID, gw_status: str) -> tuple[s
         return "noop", False
 
 
-async def advance(svc: Services, payment_id: uuid.UUID, gw_status: str) -> str:
+async def advance(
+    svc: Services, payment_id: uuid.UUID, gw_status: str, named_external_id: str | None = None
+) -> str:
     result = "noop"
     for _ in range(MAX_STEPS):
         try:
-            result, more = await _step(svc, payment_id, gw_status)
-        except DBAPIError as exc:  # lock_timeout, deadlock, connection trouble: the reconciler retries
-            log.warning("payment %s step failed: %s", payment_id, type(exc.orig).__name__ if exc.orig else exc)
+            result, more = await _step(svc, payment_id, gw_status, named_external_id)
+        except SQLAlchemyError as exc:  # lock_timeout, deadlock, pool timeout, DB trouble: the reconciler retries
+            log.warning("payment %s step failed: %s", payment_id, type(exc).__name__)
             return "busy"
         if not more:
             break
@@ -208,9 +225,9 @@ async def handle_gateway_result(
     """Apply a gateway result (status already normalized: succeeded / failed / refunded / pending)."""
     try:
         pid = await _resolve_payment(svc, booking_id, external_payment_id, status)
-    except DBAPIError:
+    except SQLAlchemyError:
         log.warning("could not resolve payment for booking %s", booking_id)
         return "busy"
     if pid is None:
         return "unknown_payment"
-    return await advance(svc, pid, status)
+    return await advance(svc, pid, status, external_payment_id)

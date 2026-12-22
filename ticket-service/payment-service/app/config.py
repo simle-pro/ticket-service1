@@ -20,10 +20,12 @@ class Settings(BaseSettings):
     payment_url: str = ""  # external payment gateway of the teacher
     payment_amount: int = 100
 
-    # HTTP: every single request is limited by http_timeout_seconds,
-    # the whole external part of /pay by pay_external_budget_seconds (< 30 s, rule 6)
+    # HTTP: every single request is limited to 2 * http_timeout_seconds in total (+3 s for log writes).
+    # /pay  = booking check (<=13 s) + external part (pay_external_budget_seconds)  < 30 s (rule 6)
+    # webhook = booking check (<=13 s) + processing (webhook_budget_seconds)        < 30 s
     http_timeout_seconds: float = 5.0
-    pay_external_budget_seconds: float = 20.0
+    pay_external_budget_seconds: float = 12.0
+    webhook_budget_seconds: float = 14.0
 
     # reconciliation (rules 6 and 7)
     reconcile_enabled: bool = True

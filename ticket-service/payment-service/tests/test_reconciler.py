@@ -180,3 +180,34 @@ async def test_background_task_runs(settings, booking, gateway):
                 if booking.get(bid).status == "paid":
                     break
             assert booking.get(bid).status == "paid"
+
+
+async def test_lost_late_success_of_unlinked_duplicate_is_refunded(client, booking, gateway, svc):
+    """Our POST answer was lost after the gateway created payment A; a webhook for duplicate B came first.
+    A is still recorded, and when it succeeds without a webhook, the reconciler refunds it."""
+    bid = booking.create()
+    await client.post(f"/bookings/{bid}/pay")
+    [p] = await payments(svc, bid)
+    gateway.set_status(p.external_payment_id, "succeeded")
+    await client.post("/webhooks/payment", json={"payment_id": p.external_payment_id, "order_id": str(bid), "status": "succeeded"}, headers={"X-Team-Token": TOKEN})
+    other = gateway._create(str(bid), 100)  # pending duplicate, nobody knows it
+    # /pay could not link it (its row was already linked to another id) -> recorded as a watched row
+    from app.processing import record_unlinked_external
+
+    await record_unlinked_external(svc, bid, other.id, "pending")
+    other.status = "succeeded"  # ...and its success webhook is lost
+    await reconcile_once(svc)
+    rows = {r.external_payment_id: r for r in await payments(svc, bid)}
+    assert rows[other.id].status == "refunded" and gateway.payments[other.id].refunded
+    assert rows[p.external_payment_id].counted and booking.get(bid).status == "paid"
+
+
+async def test_webhook_without_payment_id_does_not_revive_failed(client, booking, gateway, svc):
+    bid = booking.create()
+    await client.post(f"/bookings/{bid}/pay")
+    [p] = await payments(svc, bid)
+    H = {"X-Team-Token": TOKEN}
+    await client.post("/webhooks/payment", json={"payment_id": p.external_payment_id, "order_id": str(bid), "status": "failed"}, headers=H)
+    r = await client.post("/webhooks/payment", json={"order_id": str(bid), "status": "succeeded"}, headers=H)
+    assert r.json()["result"] == "already_final"
+    assert (await payments(svc, bid))[0].status == "failed" and booking.get(bid).status == "held"

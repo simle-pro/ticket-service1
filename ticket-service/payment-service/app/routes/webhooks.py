@@ -1,5 +1,6 @@
 """POST /webhooks/payment (TZ 6.3, rules 4 and 5)."""
 
+import asyncio
 import json
 import logging
 import uuid
@@ -52,8 +53,12 @@ async def payment_webhook(request: Request) -> JSONResponse:
     status = normalize_status(data.get("status"))
     order = data.get("order_id")
     if order in (None, "") and external_id:  # no order_id: take it from our payment row
-        async with svc.sm() as s:
-            order = await s.scalar(select(Payment.booking_id).where(Payment.external_payment_id == external_id))
+        try:
+            async with svc.sm() as s:
+                order = await s.scalar(select(Payment.booking_id).where(Payment.external_payment_id == external_id))
+        except Exception:
+            log.exception("payment lookup failed")
+            return await answer(200, "error_deferred")
     if order in (None, ""):
         return await answer(400, "order_id required")
 
@@ -73,9 +78,13 @@ async def payment_webhook(request: Request) -> JSONResponse:
 
     # 4-5. FOR UPDATE on the payment and the state machine (shared with the reconciler)
     try:
-        result = await handle_gateway_result(
-            svc, booking_id=booking_id, external_payment_id=external_id, status=status
-        )
+        async with asyncio.timeout(svc.settings.webhook_budget_seconds):  # whole request stays < 30 s (rule 6)
+            result = await handle_gateway_result(
+                svc, booking_id=booking_id, external_payment_id=external_id, status=status
+            )
+    except TimeoutError:
+        log.warning("webhook for order %s took too long; reconciler will finish it", booking_id)
+        result = "timeout_deferred"
     except Exception:  # never a 5xx: the webhook is logged and the reconciler will finish the payment
         log.exception("webhook processing failed for order %s", booking_id)
         result = "error_deferred"

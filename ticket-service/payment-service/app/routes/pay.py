@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.booking_client import public_booking
 from app.http import UpstreamUnavailable
@@ -52,6 +52,9 @@ async def pay(booking_id: str, request: Request) -> JSONResponse:
             await s.commit()  # committed BEFORE any external call and before the answer
     except IntegrityError:
         return JSONResponse(status_code=202, content=public_booking(booking))  # already paying: no new charge
+    except SQLAlchemyError:  # DB overloaded / unavailable: nothing was charged, the client may retry
+        log.exception("could not insert payment for booking %s", bid)
+        return JSONResponse(status_code=409, content={"detail": "payment service busy, retry later"})
 
     # 3. external payment, bounded in time; on any problem the row stays 'creating' for the reconciler
     try:

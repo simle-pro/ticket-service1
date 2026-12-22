@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import set_lock_timeout
 from app.gateway import FAILED, PENDING, REFUNDED, ExternalPayment, GatewayRejected
+from app.gateway import SUCCEEDED as GW_SUCCEEDED
 from app.http import UpstreamUnavailable
 from app.models import CREATING, PROCESSING, Payment
 from app.services import Services
@@ -83,7 +84,16 @@ async def start_external_payment(svc: Services, payment_id: uuid.UUID, booking_i
                 # the gateway confirmed that it has no payment for this attempt -> a retry is not blind
                 continue
         if not await attach_external(svc, payment_id, ext.id):
+            # our row is linked to another external payment (or gone): remember this one too, so its money
+            # is never lost (succeeded -> confirm/refund, otherwise watched by the reconciler)
+            from app.processing import record_unlinked_external
+
             log.warning("external payment %s for booking %s was not linked to %s", ext.id, booking_id, payment_id)
+            await record_unlinked_external(svc, booking_id, ext.id, ext.status)
+            if ext.status == GW_SUCCEEDED:
+                from app.processing import handle_gateway_result
+
+                await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=ext.id, status=ext.status)
             return "unknown"
         if ext.status != PENDING:
             from app.processing import handle_gateway_result  # imported lazily: processing imports payflow

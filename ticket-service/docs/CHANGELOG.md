@@ -2,6 +2,17 @@
 
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
+## 2026-12-22 — Yahyo (payment-service v0.3.0)
+**Что:** исправления по ревью этапа v0.2.0 (агент payment-reviewer):
+- любой внешний платёж, который мы увидели, но не смогли привязать, записывается строкой (`succeeded` → confirm/возврат, иначе `failed` с внешним id); сверка 15 минут перепроверяет такие `failed` и все платежи заказа в платёжке — поздний успех не теряется (правило 7);
+- `failed` → `succeeded` только если платёжка назвала именно этот внешний id (webhook без `payment_id` не «оживляет» неудачный платёж);
+- общий бюджет времени: `/pay` ≤ 13 + `PAY_EXTERNAL_BUDGET_SECONDS` (12) с, webhook ≤ 13 + `WEBHOOK_BUDGET_SECONDS` (14) с — меньше 30 с;
+- ошибки БД (в т.ч. таймаут пула) в `/pay` → 409, в обработке → «busy», доделает сверка; не 5xx.
+Версия сервиса 0.3.0 (возвраты и сверка готовы).
+**Зачем:** правила 6, 7.
+**Затронуто:** новая переменная `WEBHOOK_BUDGET_SECONDS`; `PAY_EXTERNAL_BUDGET_SECONDS` по умолчанию 12.
+**Важно для напарника:** ничего.
+
 ## 2026-12-22 — Yahyo (payment-service v0.3.0-dev)
 **Что:** `POST /internal/reset` (`app/routes/internal.py`): проверка `X-Team-Token` → 401; `TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY` с `lock_timeout` 5 с (до 3 попыток), иначе 409 «busy».
 **Зачем:** раздел 4.3 ТЗ (payment-service отдаёт), нужен для `/test/reset` booking-service.

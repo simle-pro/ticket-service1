@@ -19,15 +19,16 @@ from sqlalchemy import and_, or_, select, text
 
 from app.gateway import PENDING, SUCCEEDED as GW_SUCCEEDED
 from app.http import UpstreamUnavailable
-from app.models import ACTIVE_STATUSES, CREATING, REFUNDED, SUCCEEDED, Payment
+from app.models import ACTIVE_STATUSES, CREATING, FAILED, REFUNDED, SUCCEEDED, Payment
 from app.payflow import attach_external, known_external_ids, mark_failed_if_creating, pick_unlinked
-from app.processing import advance, handle_gateway_result
+from app.processing import advance, handle_gateway_result, record_unlinked_external
 from app.services import Services
 
 log = logging.getLogger("payment.reconciler")
 
 ADVISORY_KEY = 727002
 BATCH = 200
+WATCH_FAILED_SECONDS = 900  # failed payments with an external id are re-checked for 15 minutes
 
 
 def _older_than(column, seconds: float):
@@ -76,6 +77,41 @@ async def _unfinished(svc: Services) -> list[uuid.UUID]:
         return list(rows)
 
 
+async def _watched_failed_bookings(svc: Services) -> list[uuid.UUID]:
+    """Bookings with recent 'failed' payments that have an external id: a late success must not be lost."""
+    async with svc.sm() as s:
+        rows = await s.scalars(
+            select(Payment.booking_id)
+            .where(
+                Payment.status == FAILED,
+                Payment.external_payment_id.is_not(None),
+                Payment.created_at > text("now() - make_interval(secs => :w)").bindparams(w=float(WATCH_FAILED_SECONDS)),
+                _older_than(Payment.updated_at, svc.settings.reconcile_after_seconds),
+            )
+            .distinct()
+            .limit(BATCH)
+        )
+        return list(rows)
+
+
+async def _apply_all_items(svc: Services, booking_id: uuid.UUID, items, stats: Counter) -> None:
+    """Every external payment of the order ends up in a row; every succeeded one is paid or refunded."""
+    known = await known_external_ids(svc, [i.id for i in items])
+    for item in items:
+        if item.id not in known:
+            if item.status == GW_SUCCEEDED:
+                r = await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=item.id, status=item.status)
+                stats[f"orphan:{r}"] += 1
+            else:
+                await record_unlinked_external(svc, booking_id, item.id, item.status)
+                stats["orphan:recorded"] += 1
+        elif item.status == GW_SUCCEEDED:
+            # known: handle_gateway_result is a no-op for final rows, revives a wrongly failed one (D-P13)
+            r = await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=item.id, status=item.status)
+            if r != "already_final":
+                stats[f"known:{r}"] += 1
+
+
 async def _reconcile_active(svc: Services, p: Payment, stats: Counter) -> None:
     try:
         items = await svc.gateway.list_payments(str(p.booking_id))
@@ -107,13 +143,12 @@ async def _reconcile_active(svc: Services, p: Payment, stats: Counter) -> None:
             await mark_failed_if_creating(svc, p.id)
             stats["creating:failed"] += 1
 
-    # succeeded external payments of this order that no row knows (duplicates): pay or refund them
-    succeeded = [i for i in items if i.status == GW_SUCCEEDED]
-    known = await known_external_ids(svc, [i.id for i in succeeded])
-    for item in succeeded:
-        if item.id not in known:
-            r = await handle_gateway_result(svc, booking_id=p.booking_id, external_payment_id=item.id, status=item.status)
-            stats[f"orphan:{r}"] += 1
+    # all other external payments of this order (duplicates, late successes)
+    try:
+        items = await svc.gateway.list_payments(str(p.booking_id))
+    except UpstreamUnavailable:
+        return
+    await _apply_all_items(svc, p.booking_id, items, stats)
 
 
 async def reconcile_once(svc: Services) -> Counter:
@@ -123,6 +158,15 @@ async def reconcile_once(svc: Services) -> Counter:
             await _reconcile_active(svc, p, stats)
         except Exception:
             log.exception("reconcile of payment %s failed", p.id)
+            stats["error"] += 1
+    for booking_id in await _watched_failed_bookings(svc):
+        try:
+            items = await svc.gateway.list_payments(str(booking_id))
+            await _apply_all_items(svc, booking_id, items, stats)
+        except UpstreamUnavailable:
+            stats["gateway_unavailable"] += 1
+        except Exception:
+            log.exception("reconcile of failed payments of booking %s failed", booking_id)
             stats["error"] += 1
     for pid in await _unfinished(svc):
         try:

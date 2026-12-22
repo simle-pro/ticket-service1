@@ -119,10 +119,12 @@ async def test_unknown_succeeded_payment_for_paid_booking_is_refunded(client, bo
     assert gateway.refund_calls == [dup.id]
 
 
-async def test_unknown_failed_payment_is_ignored(svc, booking):
+async def test_unknown_failed_payment_is_recorded_as_failed(svc, booking):
+    """Recorded (so a later success for it is not lost), but nothing else happens."""
     bid = booking.create()
-    assert await handle_gateway_result(svc, booking_id=bid, external_payment_id="x", status="failed") == "unknown_payment"
-    assert await payments(svc) == []
+    assert await handle_gateway_result(svc, booking_id=bid, external_payment_id="x", status="failed") == "already_final"
+    [p] = await payments(svc)
+    assert p.status == "failed" and p.external_payment_id == "x" and booking.get(bid).status == "held"
 
 
 async def test_failed_then_late_success_is_handled(client, booking, gateway, svc):

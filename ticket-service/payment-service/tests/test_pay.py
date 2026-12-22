@@ -109,3 +109,16 @@ async def test_outgoing_log_has_no_token(client, booking, svc):
     await client.post(f"/bookings/{bid}/pay")
     for row in await outgoing(svc):
         assert "test-team-token" not in f"{row.url}{row.request_body}{row.response_body}"
+
+
+async def test_pay_never_longer_than_30s(client, booking, gateway, svc):
+    """External part is cut by the budget; the answer is still 202 and the row stays for the reconciler."""
+    import time
+
+    svc.settings.pay_external_budget_seconds = 0.5
+    gateway.create_delay = 5
+    bid = booking.create()
+    t = time.monotonic()
+    r = await client.post(f"/bookings/{bid}/pay")
+    assert r.status_code == 202 and time.monotonic() - t < 2
+    assert (await payments(svc, bid))[0].status == "creating"
