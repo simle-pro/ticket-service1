@@ -83,6 +83,8 @@ git checkout -b ysuf/booking-service
     expose:
       - "8000"
 ```
+payment-service открывает до 55 соединений к Postgres (пул 20+20 и пул логов 5+10) — вместе с пулом
+booking-service уложись в `max_connections` (по умолчанию 100) или подними его в `db` (`command: postgres -c max_connections=200`).
 Сервис слушает порт 8000, есть `GET /health` (в Dockerfile уже есть HEALTHCHECK). Все переменные — в `.env.example`.
 `PAYMENT_DATABASE_URL` можно передать и как `DATABASE_URL`.
 

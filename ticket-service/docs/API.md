@@ -19,9 +19,13 @@ _Заполняет Ysuf: `GET /seats`, `POST /bookings`, `GET /bookings/{id}`, 
 | 404 | брони нет или id не UUID | `{"detail": "booking not found"}` |
 | 409 | бронь не `held` или истекла | `{"detail": "booking is not held", "booking": {...}}` |
 | 409 | booking-service недоступен | `{"detail": "booking service unavailable, retry later"}` |
+| 409 | БД перегружена / общий лимит 25 с истёк до создания платежа (ничего не списано) | `{"detail": "payment service busy, retry later"}` |
 
 Внутри: внешний `POST {PAYMENT_URL}/payments` `{"order_id": "<booking_id>", "amount": 100}` с `X-Team-Token`.
-Если платёжка не ответила — `GET {PAYMENT_URL}/payments?order_id=<booking_id>`; второй POST только если там пусто.
+Если платёжка не ответила — `GET {PAYMENT_URL}/payments?order_id=<booking_id>`: нашли платёж → привязали.
+Второй `POST /payments` внутри `/pay` **никогда** не отправляется. Если платежа нет, строка остаётся `creating`
+(повторный `/pay` всё ещё 202 без списания), сверка через 30 с переводит её в `failed`, после чего можно платить снова.
+Весь запрос укладывается в `PAY_BUDGET_SECONDS` = 25 с.
 
 ### `POST /webhooks/payment`
 Вызывает внешняя платёжка. Заголовок `X-Team-Token` обязателен.
@@ -35,7 +39,12 @@ _Заполняет Ysuf: `GET /seats`, `POST /bookings`, `GET /bookings/{id}`, 
 | 404 | `order_id` неизвестен booking-service (или не UUID) |
 | 400 | тело не JSON-объект или нет `order_id` |
 
-`result`: `paid`, `failed`, `refund_done`, `already_final`, `confirm_deferred`, `refund_deferred`, `mark_refunded_deferred`, `busy`, `unknown_payment`, `error_deferred`.
+`result` (для диагностики, автопроверке важен только код):
+- итог: `paid`, `failed`, `refund_done`, `already_final` (повтор), `ignored: not a final status`, `pending`, `noop`;
+- промежуточные (дальше доделает сверка): `refund_required`, `refunded_at_gateway`, `confirm_deferred`, `refund_deferred`,
+  `mark_refunded_deferred`, `busy`, `timeout_deferred`, `error_deferred`;
+- `unknown_payment`, `payment_not_found` — платёж не найден (например, после reset).
+Весь запрос (между двумя записями в лог) ограничен `WEBHOOK_BUDGET_SECONDS` = 22 с.
 
 ## 3. Внутренний контракт между сервисами (раздел 4.3 ТЗ)
 Только внутри docker-сети, прокси `/internal/*` наружу не пропускает.
@@ -69,4 +78,4 @@ _Заполняет Ysuf: `GET /seats`, `POST /bookings`, `GET /bookings/{id}`, 
 ### 3.2. payment-service отдаёт (реализует Yahyo, booking-service вызывает)
 | Метод | Путь | Тело | Ответ |
 |---|---|---|---|
-| POST | `/internal/reset` | — | 200 `{"status": "ok"}`, очищает таблицы payment_db / 401 без токена |
+| POST | `/internal/reset` | — | 200 `{"status": "ok"}`, очищает таблицы payment_db / 401 без токена / 409 `{"detail": "busy, retry"}`, если 3 раза не удалось взять блокировку (повторить) |

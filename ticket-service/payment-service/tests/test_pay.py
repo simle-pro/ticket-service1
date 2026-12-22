@@ -72,14 +72,16 @@ async def test_lost_answer_is_found_by_get_not_by_second_post(client, booking, g
     assert p.status == "processing" and p.external_payment_id == gateway.by_order(bid)[0].id
 
 
-async def test_request_not_delivered_is_retried_after_check(client, booking, gateway, svc):
+async def test_request_not_delivered_is_never_posted_twice(client, booking, gateway, svc):
+    """Timeout and GET shows nothing: no second POST inside /pay (it could be a second charge)."""
     bid = booking.create()
     gateway.fail_create = ["timeout_before"]  # gateway never saw the request
     assert (await client.post(f"/bookings/{bid}/pay")).status_code == 202
-    assert gateway.create_calls == 2
-    assert len(gateway.by_order(bid)) == 1
+    assert gateway.create_calls == 1
     [p] = await payments(svc)
-    assert p.status == "processing"
+    assert p.status == "creating"  # the reconciler marks it failed after CREATING_FAIL_AFTER_SECONDS
+    assert (await client.post(f"/bookings/{bid}/pay")).status_code == 202  # still in progress: no new charge
+    assert gateway.create_calls == 1
 
 
 async def test_gateway_down_leaves_creating_and_no_5xx(client, booking, gateway, svc):
@@ -122,3 +124,22 @@ async def test_pay_never_longer_than_30s(client, booking, gateway, svc):
     r = await client.post(f"/bookings/{bid}/pay")
     assert r.status_code == 202 and time.monotonic() - t < 2
     assert (await payments(svc, bid))[0].status == "creating"
+
+
+async def test_whole_pay_request_has_one_deadline(client, booking, svc):
+    """Even a hanging booking-service cannot make /pay longer than PAY_BUDGET_SECONDS; nothing is charged."""
+    import time
+
+    svc.settings.pay_budget_seconds = 0.3
+    bid = booking.create()
+    orig = svc.booking.get_booking
+
+    async def slow(b):
+        await asyncio.sleep(3)
+        return await orig(b)
+
+    svc.booking.get_booking = slow
+    t = time.monotonic()
+    r = await client.post(f"/bookings/{bid}/pay")
+    assert r.status_code == 409 and time.monotonic() - t < 1.5
+    assert await payments(svc) == []

@@ -211,3 +211,29 @@ async def test_webhook_without_payment_id_does_not_revive_failed(client, booking
     r = await client.post("/webhooks/payment", json={"order_id": str(bid), "status": "succeeded"}, headers=H)
     assert r.json()["result"] == "already_final"
     assert (await payments(svc, bid))[0].status == "failed" and booking.get(bid).status == "held"
+
+
+async def test_unresolved_rows_rotate_and_do_not_block_new_ones(client, booking, gateway, svc, monkeypatch):
+    """Rows that stay pending are moved to the end of the queue (updated_at bumped)."""
+    import app.reconciler as rec
+
+    monkeypatch.setattr(rec, "BATCH", 2)
+    old = [booking.create(seat_id=i) for i in range(1, 4)]
+    for b in old:
+        await client.post(f"/bookings/{b}/pay")  # stay pending forever
+    await reconcile_once(svc)  # visits 2 of 3
+    await reconcile_once(svc)  # must reach the third one now
+    newest = old[-1]
+    [p] = await payments(svc, newest)
+    gateway.set_status(p.external_payment_id, "succeeded")
+    for _ in range(2):
+        await reconcile_once(svc)
+    assert (await payments(svc, newest))[0].counted
+
+
+async def test_gateway_down_stops_the_pass_early(client, booking, gateway, svc):
+    for i in range(1, 6):
+        await _crashed_creating(svc, booking.create(seat_id=i))
+    gateway.list_down = True
+    stats = await reconcile_once(svc)
+    assert stats["gateway_unavailable"] == 3

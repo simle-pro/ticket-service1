@@ -3,6 +3,17 @@
 Формат записи — раздел 3 ТЗ. Новые записи сверху.
 
 ## 2026-12-22 — Yahyo (payment-service v0.3.0)
+**Что:** исправления по финальному ревью (агент payment-reviewer):
+- внутри `/pay` больше нет повторного `POST /payments` (D-P19) — исключён путь к двойному списанию при медленной платёжке;
+- один общий дедлайн на запрос: `/pay` 25 с (`PAY_BUDGET_SECONDS`), webhook 22 с между записями лога (`WEBHOOK_BUDGET_SECONDS`);
+- сверка: посещённые строки уходят в конец очереди, проход ≤ 60 с, при недоступной платёжке проход останавливается (D-P20);
+- отдельный пул соединений для логов (`LOG_DB_POOL_SIZE`=5, `LOG_DB_MAX_OVERFLOW`=10): 100 дублей webhook при медленном confirm — все 100 записаны в `webhook_log` (D-P21);
+- docs/API.md: добавлены все коды 409 и значения `result`.
+**Зачем:** правила 4, 5, 6, 7.
+**Затронуто:** новые переменные `PAY_BUDGET_SECONDS`, `LOG_DB_POOL_SIZE`, `LOG_DB_MAX_OVERFLOW`; `WEBHOOK_BUDGET_SECONDS` по умолчанию 22.
+**Важно для напарника:** payment-service открывает до 55 соединений к Postgres — держи в уме `max_connections` (по умолчанию 100) вместе с пулом booking-service.
+
+## 2026-12-22 — Yahyo (payment-service v0.3.0)
 **Что:** тесты от агента payment-tester: `tests/test_crash.py` (настоящий процесс uvicorn убивается SIGKILL посреди 18 параллельных `/pay`, после перезапуска сверка доводит всё до конца: 6 броней `paid`, 6 внешних платежей, ни одного второго списания и возврата); `tests/test_live_booking.py` (контракт 4.3 и полный путь оплаты против настоящего booking-service, запускается при `LIVE_BOOKING_URL`). Итого: 82 passed, 6 skipped (live).
 **Зачем:** ТЗ 6.6 («docker kill payment-service во время оплат»), проверка связки с booking-service.
 **Затронуто:** только тесты.

@@ -28,14 +28,14 @@ async def payment_webhook(request: Request) -> JSONResponse:
 
     # 1. FIRST write the webhook to the log (even an unauthorized or broken one)
     log_id = await outlog.webhook_received(
-        svc.sm,
+        svc.log_sm,
         headers=dict(request.headers),
         body=raw,
         remote_addr=request.client.host if request.client else None,
     )
 
     async def answer(code: int, result: str, authorized: bool = True) -> JSONResponse:
-        await outlog.webhook_finished(svc.sm, log_id, token_ok=authorized, status=code, result=result)
+        await outlog.webhook_finished(svc.log_sm, log_id, token_ok=authorized, status=code, result=result)
         return JSONResponse(status_code=code, content={"status": "ok" if code == 200 else "error", "result": result})
 
     # 2. token
@@ -62,23 +62,25 @@ async def payment_webhook(request: Request) -> JSONResponse:
     if order in (None, ""):
         return await answer(400, "order_id required")
 
-    # 3. order unknown to booking-service -> 404
     try:
         booking_id = uuid.UUID(str(order))
     except ValueError:
         return await answer(404, "unknown order")
-    try:
-        if await svc.booking.get_booking(booking_id) is None:
-            return await answer(404, "unknown order")
-    except UpstreamUnavailable:
-        pass  # cannot check now; processing below is safe, confirm will be retried by the reconciler
 
-    if status == PENDING:
-        return await answer(200, "ignored: not a final status")
-
-    # 4-5. FOR UPDATE on the payment and the state machine (shared with the reconciler)
     try:
-        async with asyncio.timeout(svc.settings.webhook_budget_seconds):  # whole request stays < 30 s (rule 6)
+        # one deadline for everything between the two log writes: the whole request stays < 30 s (rule 6)
+        async with asyncio.timeout(svc.settings.webhook_budget_seconds):
+            # 3. order unknown to booking-service -> 404
+            try:
+                if await svc.booking.get_booking(booking_id) is None:
+                    return await answer(404, "unknown order")
+            except UpstreamUnavailable:
+                pass  # cannot check now; processing below is safe, confirm will be retried by the reconciler
+
+            if status == PENDING:
+                return await answer(200, "ignored: not a final status")
+
+            # 4-5. FOR UPDATE on the payment and the state machine (shared with the reconciler)
             result = await handle_gateway_result(
                 svc, booking_id=booking_id, external_payment_id=external_id, status=status
             )

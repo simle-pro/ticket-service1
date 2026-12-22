@@ -34,31 +34,41 @@ async def pay(booking_id: str, request: Request) -> JSONResponse:
     except ValueError:
         return JSONResponse(status_code=404, content={"detail": "booking not found"})
 
-    # 1. ask booking-service
-    try:
-        booking = await svc.booking.get_booking(bid)
-    except UpstreamUnavailable:
-        return JSONResponse(status_code=409, content={"detail": "booking service unavailable, retry later"})
-    if booking is None:
-        return JSONResponse(status_code=404, content={"detail": "booking not found"})
-    if not _is_payable(booking):
-        return JSONResponse(status_code=409, content={"detail": "booking is not held", "booking": public_booking(booking)})
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + svc.settings.pay_budget_seconds  # the whole request stays < 30 s (rule 6)
 
-    # 2. one payment in progress per booking: the partial unique index decides, not Python code
-    payment_id = uuid.uuid4()
     try:
-        async with svc.sm() as s:
-            s.add(Payment(id=payment_id, booking_id=bid, status=CREATING))
-            await s.commit()  # committed BEFORE any external call and before the answer
-    except IntegrityError:
-        return JSONResponse(status_code=202, content=public_booking(booking))  # already paying: no new charge
-    except SQLAlchemyError:  # DB overloaded / unavailable: nothing was charged, the client may retry
-        log.exception("could not insert payment for booking %s", bid)
+        async with asyncio.timeout_at(deadline):
+            # 1. ask booking-service
+            try:
+                booking = await svc.booking.get_booking(bid)
+            except UpstreamUnavailable:
+                return JSONResponse(status_code=409, content={"detail": "booking service unavailable, retry later"})
+            if booking is None:
+                return JSONResponse(status_code=404, content={"detail": "booking not found"})
+            if not _is_payable(booking):
+                return JSONResponse(
+                    status_code=409, content={"detail": "booking is not held", "booking": public_booking(booking)}
+                )
+
+            # 2. one payment in progress per booking: the partial unique index decides, not Python code
+            payment_id = uuid.uuid4()
+            try:
+                async with svc.sm() as s:
+                    s.add(Payment(id=payment_id, booking_id=bid, status=CREATING))
+                    await s.commit()  # committed BEFORE any external call and before the answer
+            except IntegrityError:
+                return JSONResponse(status_code=202, content=public_booking(booking))  # already paying: no new charge
+            except SQLAlchemyError:  # DB overloaded / unavailable: nothing was charged, the client may retry
+                log.exception("could not insert payment for booking %s", bid)
+                return JSONResponse(status_code=409, content={"detail": "payment service busy, retry later"})
+    except TimeoutError:  # nothing inserted yet -> nothing charged
         return JSONResponse(status_code=409, content={"detail": "payment service busy, retry later"})
 
     # 3. external payment, bounded in time; on any problem the row stays 'creating' for the reconciler
+    budget = min(svc.settings.pay_external_budget_seconds, max(deadline - loop.time(), 0.1))
     try:
-        async with asyncio.timeout(svc.settings.pay_external_budget_seconds):
+        async with asyncio.timeout(budget):
             await start_external_payment(svc, payment_id, bid)
     except Exception:
         log.exception("external part of /pay for booking %s did not finish; reconciler will resolve it", bid)

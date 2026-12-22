@@ -20,12 +20,12 @@ class Settings(BaseSettings):
     payment_url: str = ""  # external payment gateway of the teacher
     payment_amount: int = 100
 
-    # HTTP: every single request is limited to 2 * http_timeout_seconds in total (+3 s for log writes).
-    # /pay  = booking check (<=13 s) + external part (pay_external_budget_seconds)  < 30 s (rule 6)
-    # webhook = booking check (<=13 s) + processing (webhook_budget_seconds)        < 30 s
+    # HTTP: every single request is limited to 2 * http_timeout_seconds in total.
+    # Each handler has ONE overall deadline below 30 s (rule 6), see D-P18.
     http_timeout_seconds: float = 5.0
-    pay_external_budget_seconds: float = 12.0
-    webhook_budget_seconds: float = 14.0
+    pay_budget_seconds: float = 25.0      # whole POST /bookings/{id}/pay
+    pay_external_budget_seconds: float = 12.0  # its external part (POST/GET /payments)
+    webhook_budget_seconds: float = 22.0  # whole webhook between the two log writes (each <= 3 s)
 
     # reconciliation (rules 6 and 7)
     reconcile_enabled: bool = True
@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # one worker by default: payment_db shares the postgres container (max_connections=100) with booking_db
     db_pool_size: int = 20
     db_max_overflow: int = 20
+    log_db_pool_size: int = 5
+    log_db_max_overflow: int = 10
     lock_timeout_ms: int = 15000
 
 

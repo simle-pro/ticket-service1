@@ -40,6 +40,7 @@ class MockBooking:
         self.seats: dict[int, str] = {}  # seat_id -> free / held / sold
         self.lock = asyncio.Lock()  # plays the role of SELECT ... FOR UPDATE
         self.down = False  # transport raises ConnectError
+        self.confirm_delay = 0.0  # slow confirm (seconds)
         self.calls: list[tuple[str, str]] = []
         self.app = self._build_app()
 
@@ -124,6 +125,8 @@ class MockBooking:
                 raise HTTPException(422, "payment_id required")
             payment_id = str(body["payment_id"])
             mock.calls.append(("confirm", booking_id))
+            if mock.confirm_delay:
+                await asyncio.sleep(mock.confirm_delay)
             async with mock.lock:  # atomic, like FOR UPDATE on the booking row
                 b = find(booking_id)
                 if b.status == "held" and b.expires_at > _now():

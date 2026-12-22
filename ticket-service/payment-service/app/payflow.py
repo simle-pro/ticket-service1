@@ -63,41 +63,37 @@ async def mark_failed_if_creating(svc: Services, payment_id: uuid.UUID) -> None:
 
 
 async def start_external_payment(svc: Services, payment_id: uuid.UUID, booking_id: uuid.UUID) -> str:
-    """POST /payments once. If the answer is lost, look at GET /payments?order_id= before any retry.
+    """POST /payments exactly once. If the answer is lost, look at GET /payments?order_id= — never POST again.
 
-    Result: 'linked' | 'rejected' | 'unknown' (left in 'creating', the reconciler will finish it)."""
+    Result: 'linked' | 'rejected' | 'unknown' (left in 'creating': the reconciler links it if the gateway
+    shows the payment later, or marks it failed after CREATING_FAIL_AFTER_SECONDS so the user can pay again)."""
     order_id = str(booking_id)
-    for _attempt in range(2):
+    try:
+        ext = await svc.gateway.create_payment(order_id)
+    except GatewayRejected:
+        await mark_failed_if_creating(svc, payment_id)
+        return "rejected"
+    except UpstreamUnavailable:
+        # The payment may or may not exist at the gateway. Never create a second one blindly.
         try:
-            ext = await svc.gateway.create_payment(order_id)
-        except GatewayRejected:
-            await mark_failed_if_creating(svc, payment_id)
-            return "rejected"
+            items = await svc.gateway.list_payments(order_id)
         except UpstreamUnavailable:
-            # The payment may or may not exist at the gateway. Never create a second one blindly.
-            try:
-                items = await svc.gateway.list_payments(order_id)
-            except UpstreamUnavailable:
-                return "unknown"
-            ext = await pick_unlinked(svc, items)
-            if ext is None:
-                # the gateway confirmed that it has no payment for this attempt -> a retry is not blind
-                continue
-        if not await attach_external(svc, payment_id, ext.id):
-            # our row is linked to another external payment (or gone): remember this one too, so its money
-            # is never lost (succeeded -> confirm/refund, otherwise watched by the reconciler)
-            from app.processing import record_unlinked_external
-
-            log.warning("external payment %s for booking %s was not linked to %s", ext.id, booking_id, payment_id)
-            await record_unlinked_external(svc, booking_id, ext.id, ext.status)
-            if ext.status == GW_SUCCEEDED:
-                from app.processing import handle_gateway_result
-
-                await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=ext.id, status=ext.status)
             return "unknown"
-        if ext.status != PENDING:
-            from app.processing import handle_gateway_result  # imported lazily: processing imports payflow
+        ext = await pick_unlinked(svc, items)
+        if ext is None:
+            return "unknown"  # maybe not visible yet: the reconciler checks again later
+    if not await attach_external(svc, payment_id, ext.id):
+        # our row is linked to another external payment (or gone): remember this one too, so its money
+        # is never lost (succeeded -> confirm/refund, otherwise watched by the reconciler)
+        from app.processing import handle_gateway_result, record_unlinked_external
 
+        log.warning("external payment %s for booking %s was not linked to %s", ext.id, booking_id, payment_id)
+        await record_unlinked_external(svc, booking_id, ext.id, ext.status)
+        if ext.status == GW_SUCCEEDED:
             await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=ext.id, status=ext.status)
-        return "linked"
-    return "unknown"
+        return "unknown"
+    if ext.status != PENDING:
+        from app.processing import handle_gateway_result  # imported lazily: processing imports payflow
+
+        await handle_gateway_result(svc, booking_id=booking_id, external_payment_id=ext.id, status=ext.status)
+    return "linked"

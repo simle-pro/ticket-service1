@@ -128,3 +128,15 @@ async def test_booking_down_webhook_is_200_and_deferred(client, booking, svc):
     r = await client.post("/webhooks/payment", json=_body(bid, p), headers=H)
     assert r.status_code == 200 and r.json()["result"] == "confirm_deferred"
     assert (await payments(svc, bid))[0].status == "processing"
+
+
+async def test_100_duplicates_during_slow_confirm_are_all_logged(client, booking, svc):
+    """Waiters on the payment row lock must not starve the log writes (separate log pool)."""
+    bid, p = await _pay(client, booking)
+    booking.confirm_delay = 1.0
+    rs = await asyncio.gather(*[client.post("/webhooks/payment", json=_body(bid, p), headers=H) for _ in range(100)])
+    assert {r.status_code for r in rs} == {200}
+    logs = await webhooks(svc)
+    assert len(logs) == 100 and all(l.response_status == 200 for l in logs)
+    rows = await payments(svc, bid)
+    assert len(rows) == 1 and rows[0].counted

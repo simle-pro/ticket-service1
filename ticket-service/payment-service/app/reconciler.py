@@ -15,7 +15,7 @@ import logging
 import uuid
 from collections import Counter
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, update
 
 from app.gateway import PENDING, SUCCEEDED as GW_SUCCEEDED
 from app.http import UpstreamUnavailable
@@ -28,7 +28,15 @@ log = logging.getLogger("payment.reconciler")
 
 ADVISORY_KEY = 727002
 BATCH = 200
-WATCH_FAILED_SECONDS = 900  # failed payments with an external id are re-checked for 15 minutes
+WATCH_FAILED_SECONDS = 900
+CYCLE_LIMIT_SECONDS = 60  # one pass never runs longer than this
+GATEWAY_FAILS_PER_CYCLE = 3  # gateway down: stop asking it until the next pass
+
+
+async def _touch(svc: Services, payment_id: uuid.UUID) -> None:
+    """Move a visited row to the end of the queue, so rows that stay unresolved cannot block newer ones."""
+    async with svc.sm() as s, s.begin():
+        await s.execute(update(Payment).where(Payment.id == payment_id).values(updated_at=func.now()))  # failed payments with an external id are re-checked for 15 minutes
 
 
 def _older_than(column, seconds: float):
@@ -151,15 +159,24 @@ async def _reconcile_active(svc: Services, p: Payment, stats: Counter) -> None:
     await _apply_all_items(svc, p.booking_id, items, stats)
 
 
+def _gateway_down(stats: Counter) -> bool:
+    return stats["gateway_unavailable"] >= GATEWAY_FAILS_PER_CYCLE
+
+
 async def reconcile_once(svc: Services) -> Counter:
     stats: Counter = Counter()
     for p in await _stale_active(svc):
+        if _gateway_down(stats):
+            break
         try:
             await _reconcile_active(svc, p, stats)
         except Exception:
             log.exception("reconcile of payment %s failed", p.id)
             stats["error"] += 1
+        await _touch(svc, p.id)
     for booking_id in await _watched_failed_bookings(svc):
+        if _gateway_down(stats):
+            break
         try:
             items = await svc.gateway.list_payments(str(booking_id))
             await _apply_all_items(svc, booking_id, items, stats)
@@ -174,6 +191,7 @@ async def reconcile_once(svc: Services) -> Counter:
         except Exception:
             log.exception("reconcile of payment %s failed", pid)
             stats["error"] += 1
+        await _touch(svc, pid)
     return stats
 
 
@@ -185,7 +203,11 @@ async def reconcile_cycle(svc: Services) -> Counter | None:
         if not got:
             return None
         try:
-            return await reconcile_once(svc)
+            async with asyncio.timeout(CYCLE_LIMIT_SECONDS):
+                return await reconcile_once(svc)
+        except TimeoutError:
+            log.warning("reconcile pass hit the %ss limit; continuing next pass", CYCLE_LIMIT_SECONDS)
+            return Counter(timeout=1)
         finally:
             await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": ADVISORY_KEY})
             await conn.commit()
