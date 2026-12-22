@@ -43,13 +43,3 @@ export function useTick(ms = 250): number {
   }, [ms]);
   return n;
 }
-
-export function useHashRoute(): string {
-  const [hash, setHash] = useState(() => window.location.hash || "#/");
-  useEffect(() => {
-    const on = () => setHash(window.location.hash || "#/");
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
-  return hash;
-}

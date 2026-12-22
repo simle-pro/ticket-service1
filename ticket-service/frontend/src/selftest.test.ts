@@ -11,9 +11,11 @@ function fakeBackend(token: string, opts: { brokenRace?: boolean } = {}) {
     const url = String(path);
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    const tok = (init?.headers as Record<string, string>)?.["X-Team-Token"];
-    if (url === "/test/reset") {
-      if (tok !== token) return json(401, { detail: "Invalid team token" });
+    const auth = (init?.headers as Record<string, string>)?.Authorization;
+    if (url === "/test/reset") return json(401, { detail: "Invalid team token" });
+    if (url === "/api/admin/overview") return json(401, { detail: "Войдите" });
+    if (url === "/api/admin/reset") {
+      if (auth !== `Bearer ${token}`) return json(403, { detail: "Нужны права администратора" });
       seats = new Map(Array.from({ length: body.seats }, (_, i) => [i + 1, "free"]));
       bookings.clear();
       return json(200, { status: "ok" });
@@ -51,7 +53,7 @@ describe("self-test", () => {
   it("passes against a correct backend and never puts the token into the report", async () => {
     const be = fakeBackend("secret-token");
     const res = await runSelfTest(
-      { token: "secret-token", restoreSeats: 100, restoreHold: 300, crowd: 10, fetchImpl: be.impl, sleep: async () => be.expireSeat2() },
+      { authToken: "secret-token", restoreSeats: 100, restoreHold: 300, crowd: 10, fetchImpl: be.impl, sleep: async () => be.expireSeat2() },
       () => {},
     );
     expect(res.filter((r) => r.verdict === "fail")).toEqual([]);
@@ -61,16 +63,16 @@ describe("self-test", () => {
     expect(text).not.toContain("secret-token");
   });
 
-  it("stops at once with a wrong token", async () => {
+  it("stops at once without admin rights", async () => {
     const be = fakeBackend("secret-token");
-    const res = await runSelfTest({ token: "wrong", restoreSeats: 100, restoreHold: 300, fetchImpl: be.impl, sleep: async () => {} }, () => {});
-    expect(res.map((r) => r.verdict)).toEqual(["pass", "fail", "fail"]);
-    expect(res[2].got).toContain("токен не подошёл");
+    const res = await runSelfTest({ authToken: "wrong", restoreSeats: 100, restoreHold: 300, fetchImpl: be.impl, sleep: async () => {} }, () => {});
+    expect(res.map((r) => r.verdict)).toEqual(["pass", "pass", "fail", "fail"]);
+    expect(res[3].got).toContain("нет прав администратора");
   });
 
   it("catches a double booking", async () => {
     const be = fakeBackend("t", { brokenRace: true });
-    const res = await runSelfTest({ token: "t", restoreSeats: 10, restoreHold: 5, crowd: 5, fetchImpl: be.impl, sleep: async () => be.expireSeat2() }, () => {});
+    const res = await runSelfTest({ authToken: "t", restoreSeats: 10, restoreHold: 5, crowd: 5, fetchImpl: be.impl, sleep: async () => be.expireSeat2() }, () => {});
     const race = res.find((r) => r.title.includes("одновременно бронируют"))!;
     expect(race.verdict).toBe("fail");
     expect(race.got).toContain("5× 201");

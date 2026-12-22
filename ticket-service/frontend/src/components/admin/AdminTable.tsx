@@ -1,0 +1,48 @@
+import { useState, type ReactNode } from "react";
+import { ApiError } from "../../api";
+import { usePoll } from "../../hooks";
+
+/** Loads rows every few seconds and shows them with a filter and a refresh time. */
+export function useAdminRows<T>(load: () => Promise<T[]>, everyMs = 4000) {
+  const [rows, setRows] = useState<T[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [at, setAt] = useState<Date | null>(null);
+  usePoll(async () => {
+    try {
+      setRows(await load());
+      setError(null);
+      setAt(new Date());
+    } catch (err) {
+      setError(err instanceof ApiError ? (err.status === 0 ? "Нет связи с сервером" : err.detail) : "Не удалось загрузить");
+    }
+  }, everyMs);
+  return { rows, error, at };
+}
+
+export function TableShell({
+  rows,
+  error,
+  at,
+  empty,
+  toolbar,
+  children,
+}: {
+  rows: unknown[] | null;
+  error: string | null;
+  at: Date | null;
+  empty: string;
+  toolbar?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="admin-card admin-table-card">
+      <div className="table-toolbar">
+        {toolbar}
+        <span className="muted table-updated">
+          {error ? <span className="form-error">{error}</span> : at ? `Обновлено в ${at.toLocaleTimeString("ru-RU")}` : "Загружаем…"}
+        </span>
+      </div>
+      {rows && rows.length === 0 ? <p className="muted">{empty}</p> : <div className="table-scroll">{children}</div>}
+    </div>
+  );
+}

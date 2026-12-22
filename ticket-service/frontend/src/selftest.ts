@@ -1,12 +1,13 @@
 // "Run the test" from the admin page: the same checks the teacher's autotest does, sent from the browser
 // to this very domain. Every request and answer is kept for the report.
 // The test RESETS THE HALL (all bookings and payments are deleted) and restores it at the end.
+// Resets go through /api/admin/reset with the admin's login, so the team token never reaches the browser.
 
 export interface Exchange {
   method: string;
   path: string;
   body?: unknown;
-  withToken: boolean;
+  withAuth: boolean; // sent with the admin's login token
   status: number; // 0 = no answer
   response: unknown;
   ms: number;
@@ -23,7 +24,7 @@ export interface StepResult {
 }
 
 export interface TestOptions {
-  token: string;
+  authToken: string; // admin's login token
   restoreSeats: number;
   restoreHold: number;
   holdSeconds?: number; // hold used during the test (short, to watch expiry)
@@ -41,10 +42,10 @@ export async function runSelfTest(opts: TestOptions, onStep: (s: StepResult) => 
   const crowd = opts.crowd ?? 50;
   const results: StepResult[] = [];
 
-  async function call(method: string, path: string, body?: unknown, withToken = false): Promise<Exchange> {
+  async function call(method: string, path: string, body?: unknown, withAuth = false): Promise<Exchange> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (withToken) headers["X-Team-Token"] = opts.token;
+    if (withAuth) headers.Authorization = `Bearer ${opts.authToken}`;
     const t0 = performance.now();
     let status = 0;
     let response: unknown = "нет ответа (сеть)";
@@ -60,7 +61,7 @@ export async function runSelfTest(opts: TestOptions, onStep: (s: StepResult) => 
     } catch {
       // status stays 0
     }
-    return { method, path, body, withToken, status, response, ms: Math.round(performance.now() - t0) };
+    return { method, path, body, withAuth, status, response, ms: Math.round(performance.now() - t0) };
   }
 
   function step(title: string, expected: string, got: string, ok: boolean | null, exchanges: Exchange[]): StepResult {
@@ -86,11 +87,15 @@ export async function runSelfTest(opts: TestOptions, onStep: (s: StepResult) => 
   let x = await call("POST", "/test/reset", { seats: TEST_SEATS, hold_seconds: hold });
   step("Сброс без токена", "401", String(x.status), x.status === 401, [x]);
 
-  x = await call("POST", "/test/reset", { seats: TEST_SEATS, hold_seconds: hold }, true);
+  x = await call("GET", "/api/admin/overview");
+  step("Админка без входа", "401", String(x.status), x.status === 401, [x]);
+
+  x = await call("POST", "/api/admin/reset", { seats: TEST_SEATS, hold_seconds: hold }, true);
   const resetOk = x.status === 200;
   step(`Сброс зала: ${TEST_SEATS} мест, бронь на ${hold} с`, "200", String(x.status), resetOk, [x]);
   if (!resetOk) {
-    step("Тест остановлен", "сброс с токеном проходит", x.status === 401 ? "токен не подошёл" : `ответ ${x.status}`, false, []);
+    const why = x.status === 401 || x.status === 403 ? "нет прав администратора" : `ответ ${x.status}`;
+    step("Тест остановлен", "сброс проходит", why, false, []);
     return results;
   }
 
@@ -128,7 +133,7 @@ export async function runSelfTest(opts: TestOptions, onStep: (s: StepResult) => 
   step("Бронь несуществующего места", "404", String(x.status), x.status === 404, [x]);
   x = await call("GET", "/bookings/not-a-uuid");
   step("Бронь с неверным id", "404, не 422", String(x.status), x.status === 404, [x]);
-  x = await call("POST", "/internal/reset", undefined, true);
+  x = await call("POST", "/internal/reset");
   step("Внутренний /internal закрыт снаружи", "404 или 403", String(x.status), x.status === 404 || x.status === 403, [x]);
 
   // 6. rule 4: payment, many times at once
@@ -173,7 +178,7 @@ export async function runSelfTest(opts: TestOptions, onStep: (s: StepResult) => 
   step("Итог оплаты места 1 (зависит от платёжки)", "paid, held, expired или refunded", `${st}: ${meaning[st] ?? "неизвестный статус"}`, null, [x]);
 
   // 10. restore the hall
-  x = await call("POST", "/test/reset", { seats: opts.restoreSeats, hold_seconds: opts.restoreHold }, true);
+  x = await call("POST", "/api/admin/reset", { seats: opts.restoreSeats, hold_seconds: opts.restoreHold }, true);
   step(`Вернуть зал: ${opts.restoreSeats} мест, бронь на ${opts.restoreHold} с`, "200", String(x.status), x.status === 200, [x]);
   return results;
 }
@@ -190,7 +195,7 @@ export function reportText(results: StepResult[], startedAt: Date, ms: number): 
     const mark = r.verdict === "pass" ? "OK  " : r.verdict === "fail" ? "FAIL" : "INFO";
     lines.push(`${mark} ${i + 1}. ${r.title}: ждали ${r.expected}, получили ${r.got}`);
     for (const e of r.exchanges) {
-      lines.push(`     ${e.method} ${e.path}${e.withToken ? " [токен]" : ""}${e.body !== undefined ? " " + JSON.stringify(e.body) : ""}`);
+      lines.push(`     ${e.method} ${e.path}${e.withAuth ? " [вход админа]" : ""}${e.body !== undefined ? " " + JSON.stringify(e.body) : ""}`);
       lines.push(`     → ${e.status} за ${e.ms} мс: ${JSON.stringify(e.response).slice(0, 300)}`);
     }
   });

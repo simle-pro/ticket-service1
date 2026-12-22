@@ -45,7 +45,7 @@ export function resetClockOffset(): void {
   clockOffsetMs = 0;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const sentAt = Date.now();
   let resp: Response;
   try {
@@ -76,17 +76,13 @@ async function request<T>(method: string, path: string, body?: unknown, headers:
 
 export const api = {
   seats: () => request<Seat[]>("GET", "/seats"),
-  reserve: (seatId: number) => request<Booking>("POST", "/bookings", { seat_id: seatId }),
-  booking: (id: string) => request<Booking>("GET", `/bookings/${encodeURIComponent(id)}`),
-  pay: (id: string) => request<Booking>("POST", `/bookings/${encodeURIComponent(id)}/pay`),
-  reset: (token: string, seats: number, holdSeconds: number) =>
-    request<{ status: string }>("POST", "/test/reset", { seats, hold_seconds: holdSeconds }, { "X-Team-Token": token }),
 };
 
 export function secondsLeft(b: Pick<Booking, "expires_at">, now = serverNow()): number {
   const end = Date.parse(b.expires_at);
   if (Number.isNaN(end)) return 0;
-  return Math.max(0, Math.ceil((end - now) / 1000));
+  // rounding (not ceil): the clock estimate is ±0.5 s, so a fresh 300 s hold shows 5:00, not 5:01
+  return Math.max(0, Math.round((end - now) / 1000));
 }
 
 export function formatClock(totalSeconds: number): string {
