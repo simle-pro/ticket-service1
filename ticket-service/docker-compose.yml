@@ -87,7 +87,10 @@ services:
     networks: [data, api]
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_PAYMENTS_ENABLED: "${PAYMENT_URL:+true}"
     restart: unless-stopped
     networks: [api]
 

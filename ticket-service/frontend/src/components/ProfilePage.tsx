@@ -1,3 +1,5 @@
+import { History, KeyRound } from "lucide-react";
+import { FILM, placeNumber, rowNumber } from "../cinema";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { me, type MyBooking, type User } from "../auth";
@@ -12,7 +14,6 @@ interface Props {
 const dateTime = (t: string | null) =>
   t ? new Date(t).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : null;
 
-/** What happened to a booking, in the order it happened. */
 function story(b: MyBooking): string[] {
   const lines = [`Забронировано ${dateTime(b.created_at)}`];
   if (b.paid_at) lines.push(`Оплачено ${dateTime(b.paid_at)}`);
@@ -31,51 +32,59 @@ export function ProfilePage({ user, items, loaded }: Props) {
     <section className="page profile">
       <h1>Профиль</h1>
       <div className="profile-card">
-        <p className="profile-name">
-          {user.username}
-          <span className={`role-badge${user.role === "admin" ? "" : " role-badge--buyer"}`}>{user.role === "admin" ? "админ" : "покупатель"}</span>
-        </p>
-        {user.created_at && <p className="muted">С нами с {new Date(user.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</p>}
+        <div className="profile-identity">
+          <span className="avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span>
+          <div>
+            <p className="profile-name">
+              {user.username}
+              <span className={`role-badge${user.role === "admin" ? "" : " role-badge--buyer"}`}>{user.role === "admin" ? "админ" : "покупатель"}</span>
+            </p>
+            {user.created_at && <p className="muted">С нами с {new Date(user.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</p>}
+          </div>
+        </div>
         <dl className="profile-stats">
           <div><dt>Билетов сейчас</dt><dd>{bought}</dd></div>
           <div><dt>Возвратов</dt><dd>{returned}</dd></div>
-          <div><dt>Отмен и неоплаченных</dt><dd>{Math.max(0, cancelled)}</dd></div>
+          <div><dt>Отмен и просрочек</dt><dd>{Math.max(0, cancelled)}</dd></div>
         </dl>
       </div>
 
-      <h2>История покупок</h2>
-      {!loaded ? (
-        <p className="muted">Загружаем…</p>
-      ) : items.length === 0 ? (
-        <p className="muted">
-          Пока пусто. <a href="#/">Выберите место</a>, и покупка появится здесь.
-        </p>
-      ) : (
-        <ol className="history">
-          {items.map((b) => (
-            <li key={b.id} className={`history-item history-item--${b.status}`}>
-              <span className="history-seat">
-                <small>Место</small>
-                {b.seat_id}
-              </span>
-              <span className="history-body">
-                <span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span>
-                <ul className="history-steps">
-                  {story(b).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </span>
-              <span className="history-actions">
-                {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={b.status === "held" ? `#/checkout/${b.id}` : "#/my"}>Открыть</a>}
-                <code title={b.id}>{b.id.slice(0, 8)}</code>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-      <p className="muted history-note">Брони, удалённые при сбросе зала администратором, из истории пропадают.</p>
-
+      <div className="profile-history">
+        <h2><History size={20} aria-hidden="true" /> История покупок</h2>
+        {!loaded ? (
+          <p className="muted">Загружаем…</p>
+        ) : items.length === 0 ? (
+          <p className="muted">
+            Пока пусто. <a href="#/">Выберите место</a>, и покупка появится здесь.
+          </p>
+        ) : (
+          <ol className="history">
+            {items.map((b) => (
+              <li key={b.id} className={`history-item history-item--${b.status}`}>
+                <span className="history-seat">
+                  <small>Ряд {rowNumber(b.seat_id)}</small>
+                  <strong>{placeNumber(b.seat_id)}</strong>
+                  <small>место</small>
+                </span>
+                <div className="history-body">
+                  <strong>{FILM}</strong>{" "}
+                  <span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span>
+                  <ul className="history-steps">
+                    {story(b).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+                <span className="history-actions">
+                  {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={b.status === "held" ? `#/checkout/${b.id}` : "#/my"}>Открыть</a>}
+                  <code title={b.id}>{b.id.slice(0, 8)}</code>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="muted history-note">Брони, удалённые при сбросе зала администратором, из истории пропадают.</p>
+      </div>
       <PasswordForm />
     </section>
   );
@@ -113,7 +122,7 @@ function PasswordForm() {
   }
   return (
     <form className="form profile-password" onSubmit={submit}>
-      <h2>Сменить пароль</h2>
+      <h2><KeyRound size={20} aria-hidden="true" /> Сменить пароль</h2>
       <label>
         Текущий пароль
         <input type="password" autoComplete="current-password" required maxLength={128} value={oldPassword} onChange={(e) => setOld(e.target.value)} />

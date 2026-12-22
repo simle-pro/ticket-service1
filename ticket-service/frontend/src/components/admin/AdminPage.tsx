@@ -1,24 +1,25 @@
+import { Armchair, CreditCard, LayoutDashboard, Users } from "lucide-react";
 import { AdminBookings } from "./AdminBookings";
 import { AdminOverview } from "./AdminOverview";
 import { AdminPayments } from "./AdminPayments";
 import { AdminUsers } from "./AdminUsers";
 
 const TABS = [
-  { id: null, label: "Обзор" },
-  { id: "bookings", label: "Брони" },
-  { id: "payments", label: "Платежи" },
-  { id: "users", label: "Пользователи" },
+  { id: null, label: "Обзор", Icon: LayoutDashboard },
+  { id: "bookings", label: "Брони", Icon: Armchair },
+  { id: "payments", label: "Платежи", Icon: CreditCard },
+  { id: "users", label: "Пользователи", Icon: Users },
 ] as const;
 
 export function AdminPage({ tab, myId, onReset }: { tab: string | null; myId: string; onReset: () => void }) {
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
   return (
     <section className="page page--admin">
-      <h1>Админка</h1>
+      <h1>Управление</h1>
       <nav className="tabs" aria-label="Разделы админки">
         {TABS.map((t) => (
           <a key={t.label} href={t.id ? `#/admin/${t.id}` : "#/admin"} aria-current={t === current ? "page" : undefined}>
-            {t.label}
+            <t.Icon aria-hidden="true" size={17} /> {t.label}
           </a>
         ))}
       </nav>

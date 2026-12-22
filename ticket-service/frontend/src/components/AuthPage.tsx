@@ -1,3 +1,5 @@
+import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
+import { FILM, POSTER } from "../cinema";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { auth } from "../auth";
@@ -11,6 +13,7 @@ interface Props {
 export function AuthPage({ mode, next }: Props) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(() => auth.takeReason());
   const isLogin = mode === "login";
@@ -41,47 +44,73 @@ export function AuthPage({ mode, next }: Props) {
   }
 
   return (
-    <section className="page page--narrow auth-page">
-      <h1>{isLogin ? "Вход" : "Регистрация"}</h1>
-      <p className="lead">
-        {next ? "Чтобы купить билет, войдите в аккаунт." : isLogin ? "Войдите, чтобы покупать билеты и видеть свои брони." : "Аккаунт нужен, чтобы покупать билеты и видеть их на любом устройстве."}
-      </p>
-      <form className="form" onSubmit={submit}>
-        <label>
-          Логин
-          <input
-            autoComplete="username"
-            required
-            minLength={isLogin ? 1 : 3}
-            maxLength={32}
-            pattern={isLogin ? undefined : "[A-Za-z0-9_.\\-]+"}
-            title={isLogin ? undefined : "Латинские буквы, цифры, точка, дефис, подчёркивание"}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </label>
-        <label>
-          Пароль
-          <input
-            type="password"
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            required
-            minLength={isLogin ? 1 : 8}
-            maxLength={128}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {!isLogin && <span className="hint">Не короче 8 символов.</span>}
-        </label>
-        <button type="submit" className="btn btn--primary" disabled={busy}>
-          {busy ? "Подождите…" : isLogin ? "Войти" : "Зарегистрироваться"}
-        </button>
-        {error && <p className="form-error" role="alert">{error}</p>}
-      </form>
-      <p className="auth-switch">
-        {isLogin ? "Нет аккаунта? " : "Уже есть аккаунт? "}
-        <a href={other}>{isLogin ? "Зарегистрируйтесь" : "Войдите"}</a>
-      </p>
+    <section className="auth-page">
+      <div className="poster-panel" aria-hidden="true">
+        <img src={POSTER} alt="" />
+        <div className="poster-caption">
+          <span>Сейчас в кино</span>
+          <strong>{FILM}</strong>
+        </div>
+      </div>
+      <div className="auth-content">
+        <h1>{isLogin ? "Вход" : "Регистрация"}</h1>
+        <p className="lead">
+          {isLogin
+            ? next ? "Войдите, чтобы продолжить покупку." : "Войдите, чтобы открыть свои билеты и брони."
+            : "Создайте аккаунт, чтобы покупать и хранить билеты."}
+        </p>
+        <form className="form" onSubmit={submit}>
+          <div className="auth-field">
+            <label htmlFor="username">Логин</label>
+            <div className="input-wrap">
+              <UserRound aria-hidden="true" size={18} />
+              <input
+                id="username"
+                autoComplete="username"
+                autoCapitalize="none"
+                placeholder={isLogin ? "Ваш логин" : "Придумайте логин"}
+                required
+                minLength={isLogin ? 1 : 3}
+                maxLength={32}
+                pattern={isLogin ? undefined : "[A-Za-z0-9_.\\-]+"}
+                title={isLogin ? undefined : "Латинские буквы, цифры, точка, дефис, подчёркивание"}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </div>
+            {!isLogin && <span className="hint">3–32 символа. Латиница, цифры, точка, дефис или подчёркивание.</span>}
+          </div>
+          <div className="auth-field">
+            <label htmlFor="password">Пароль</label>
+            <div className="input-wrap">
+              <LockKeyhole aria-hidden="true" size={18} />
+              <input
+                id="password"
+                type={visible ? "text" : "password"}
+                placeholder={isLogin ? "Ваш пароль" : "Минимум 8 символов"}
+                autoComplete={isLogin ? "current-password" : "new-password"}
+                required
+                minLength={isLogin ? 1 : 8}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? "Скрыть пароль" : "Показать пароль"}>
+                {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </div>
+          </div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button type="submit" className="btn btn--primary" disabled={busy}>
+            {busy ? "Подождите…" : isLogin ? "Войти" : "Зарегистрироваться"}
+            {!busy && <ArrowRight size={18} aria-hidden="true" />}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {isLogin ? "Нет аккаунта? " : "Уже есть аккаунт? "}
+          <a href={other}>{isLogin ? "Зарегистрироваться" : "Войти"}</a>
+        </p>
+      </div>
     </section>
   );
 }

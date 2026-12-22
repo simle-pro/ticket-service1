@@ -1,3 +1,4 @@
+import { Activity, Armchair, FlaskConical, RotateCcw } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { admin, auth, type Overview } from "../../auth";
 import { usePoll } from "../../hooks";
@@ -66,13 +67,20 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
     <div className="admin-grid">
       <div className="admin-side">
         <div className="admin-card">
-          <h2>Зал сейчас</h2>
+          <h2><Armchair size={20} aria-hidden="true" /> Зал 1</h2>
+          {ov && ov.seats.total > 0 && (
+            <div className="occupancy" aria-hidden="true">
+              <span style={{ flex: ov.seats.free }} />
+              <span style={{ flex: ov.seats.held }} />
+              <span style={{ flex: ov.seats.sold }} />
+            </div>
+          )}
           {ov ? (
             <dl className="stats">
               <div><dt>Свободно</dt><dd>{ov.seats.free}</dd></div>
               <div><dt>Ждут оплаты</dt><dd>{ov.seats.held}</dd></div>
               <div><dt>Продано</dt><dd>{ov.seats.sold}</dd></div>
-              <div><dt>Пользователей</dt><dd>{ov.users.total}</dd></div>
+              <div><dt>Аккаунтов</dt><dd>{ov.users.total}</dd></div>
               <div><dt>Админов</dt><dd>{ov.users.admins}</dd></div>
               <div><dt>Мест всего</dt><dd>{ov.seats.total}</dd></div>
             </dl>
@@ -82,7 +90,8 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
         </div>
 
         <form className="admin-card form" onSubmit={reset}>
-          <h2>Сброс зала</h2>
+          <h2><RotateCcw size={19} aria-hidden="true" /> Сброс зала</h2>
+          <p className="reset-warning">Сброс удалит все брони и платежи.</p>
           <label>
             Сколько мест
             <input type="number" min={1} max={2147483647} step={1} required value={seats} onChange={(e) => setSeats(e.target.value)} />
@@ -105,18 +114,21 @@ export function AdminOverview({ onReset }: { onReset: () => void }) {
       <div className="admin-card admin-test">
         <div className="test-head">
           <div>
-            <h2>Проверка системы</h2>
-            <p className="muted">
-              Отправляет с этой страницы те же запросы, что автопроверка: брони, гонку за одно место, оплату, webhook без
-              токена, истечение брони. Занимает около 10 секунд. Зал сбрасывается, в конце восстанавливается по полям
-              «Сброс зала».
-            </p>
+            <h2><Activity size={20} aria-hidden="true" /> Проверка системы</h2>
+            <p className="muted">Тест удалит все брони и платежи. В конце зал восстановится с параметрами из формы сброса.</p>
           </div>
           <button type="button" className="btn btn--primary" onClick={startTest} disabled={running}>
             {running ? "Идёт проверка…" : "Запустить тест"}
           </button>
         </div>
 
+        {!run && (
+          <div className="test-preview">
+            <FlaskConical size={36} strokeWidth={1.4} aria-hidden="true" />
+            <strong>Результаты появятся здесь</strong>
+            <p>Проверим доступ, одновременные брони, оплату, webhook и освобождение мест.</p>
+          </div>
+        )}
         {run && (
           <div className={`test-summary ${running ? "" : fail ? "test-summary--fail" : "test-summary--pass"}`} role="status">
             <strong>

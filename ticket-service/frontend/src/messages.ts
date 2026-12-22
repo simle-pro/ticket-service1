@@ -1,7 +1,8 @@
+import { PAYMENTS_ENABLED, seatLabel } from "./cinema";
 import { ApiError, type BookingStatus } from "./api";
 
 export const STATUS_LABEL: Record<BookingStatus, string> = {
-  held: "Ждёт оплаты",
+  held: PAYMENTS_ENABLED ? "Ждёт оплаты" : "Забронировано",
   paid: "Оплачено",
   expired: "Время вышло",
   refunded: "Деньги возвращены",
@@ -9,9 +10,9 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
 };
 
 export function cancelDone(r: { refund: string | null }, seatId: number): string {
-  if (r.refund === "refunded") return `Бронь места ${seatId} отменена, деньги вернулись.`;
-  if (r.refund) return `Бронь места ${seatId} отменена. Деньги вернутся в течение нескольких минут.`;
-  return `Бронь места ${seatId} отменена, место свободно.`;
+  if (r.refund === "refunded") return `Бронь отменена (${seatLabel(seatId)}), деньги вернулись.`;
+  if (r.refund) return `Бронь отменена (${seatLabel(seatId)}). Деньги вернутся в течение нескольких минут.`;
+  return `Бронь отменена (${seatLabel(seatId)}), место свободно.`;
 }
 
 export function cancelError(err: unknown): string {
@@ -31,8 +32,8 @@ export function refundUntil(paidAt: string | null, windowSeconds: number, now = 
 
 export function reserveError(err: unknown, seatId: number): string {
   if (err instanceof ApiError) {
-    if (err.status === 409) return `Место ${seatId} только что заняли. Выберите другое.`;
-    if (err.status === 404) return `Места ${seatId} нет в зале.`;
+    if (err.status === 409) return `Это кресло только что заняли (${seatLabel(seatId)}). Выберите другое.`;
+    if (err.status === 404) return `Такого кресла нет в зале (${seatLabel(seatId)}).`;
     if (err.status === 401) return "Войдите, чтобы купить билет.";
     if (err.status === 403) return err.detail;
     if (err.status === 503) return err.detail;

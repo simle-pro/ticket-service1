@@ -1,24 +1,25 @@
 import { useState } from "react";
+import { seatLabel } from "../cinema";
 import { me } from "../auth";
 import { cancelDone, cancelError } from "../messages";
 
 interface Props {
   id: string;
   seatId: number;
-  paid: boolean; // a paid ticket: the money is returned
+  paid: boolean;
   label?: string;
   className?: string;
   onDone: (message: string) => void;
   onError: (message: string) => void;
 }
 
-/** Cancels a booking after one confirmation. Used by the buyer and by the admin. */
 export function CancelButton({ id, seatId, paid, label, className = "btn btn--danger btn--small", onDone, onError }: Props) {
   const [busy, setBusy] = useState(false);
   async function run() {
+    const location = seatLabel(seatId).toLowerCase();
     const question = paid
-      ? `Вернуть билет на место ${seatId}? Деньги вернутся, место станет свободным.`
-      : `Отменить бронь места ${seatId}? Место станет свободным.`;
+      ? `Вернуть билет (${location})? Деньги вернутся, место станет свободным.`
+      : `Отменить бронь (${location})? Место станет свободным.`;
     if (!window.confirm(question)) return;
     setBusy(true);
     try {

@@ -68,8 +68,8 @@ describe("time", () => {
 
 describe("messages", () => {
   it("explains each failure", () => {
-    expect(reserveError(new ApiError(409, ""), 15)).toContain("Место 15 только что заняли");
-    expect(reserveError(new ApiError(404, ""), 500)).toContain("Места 500 нет");
+    expect(reserveError(new ApiError(409, ""), 15)).toBe("Это кресло только что заняли (Ряд 2 · Место 5). Выберите другое.");
+    expect(reserveError(new ApiError(404, ""), 500)).toBe("Такого кресла нет в зале (Ряд 50 · Место 10).");
     expect(payError(new ApiError(404, ""))).toContain("сбросили");
     expect(resetError(new ApiError(403, ""))).toContain("Нет прав");
     expect(resetError(new ApiError(409, ""))).toContain("ещё раз");

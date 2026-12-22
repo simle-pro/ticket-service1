@@ -1,3 +1,5 @@
+import { ArrowLeft, CircleCheck, CreditCard, RotateCcw, TimerOff } from "lucide-react";
+import { FILM, PAYMENTS_ENABLED, POSTER, PRICE, placeNumber, rowNumber } from "../cinema";
 import { useCallback, useState } from "react";
 import { ApiError, formatClock, secondsLeft, type Booking } from "../api";
 import { me, type MyBooking } from "../auth";
@@ -8,10 +10,10 @@ import { paying } from "../route";
 
 interface Props {
   id: string;
-  info: MyBooking | undefined; // the same booking from "my bookings": payment time for the refund window
+  info: MyBooking | undefined;
   windowSeconds: number;
   isAdmin: boolean;
-  onChanged: () => void; // refresh the header timer and "my bookings"
+  onChanged: () => void;
   say: (text: string) => void;
 }
 
@@ -33,7 +35,6 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
         if (prev && prev.status !== b.status) onChanged();
         return b;
       });
-      // the first look at a fresh booking tells how long the hold is (for the ring)
       setHoldSeconds((h) => h ?? Math.max(secondsLeft(b), 1));
       setMissing(false);
     } catch (err) {
@@ -86,12 +87,20 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
   return (
     <section className={`checkout checkout--${booking.status}`}>
       <div className="checkout-ticket">
-        <div className="stub">
-          <p className="stub-seat">
-            <span>Место</span>
-            <strong>{booking.seat_id}</strong>
-          </p>
-          <p className="stub-id" title={booking.id}>Бронь {booking.id.slice(0, 8)}</p>
+        <div className="ticket-strip">
+          <div className="ticket-art">
+            <img src={POSTER} alt="" />
+            <strong>{FILM}</strong>
+          </div>
+          <dl className="ticket-location">
+            <div><dt>Зал</dt><dd>1</dd></div>
+            <div><dt>Ряд</dt><dd>{rowNumber(booking.seat_id)}</dd></div>
+            <div><dt>Место</dt><dd>{placeNumber(booking.seat_id)}</dd></div>
+          </dl>
+          <div className="ticket-reference">
+            <span title={booking.id}>Бронь № {booking.id.slice(0, 8)}</span>
+            <strong>{PRICE}</strong>
+          </div>
         </div>
 
         <div className="checkout-body" aria-live="polite">
@@ -106,10 +115,9 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
               </div>
               {startedAt ? (
                 <>
-                  <h1>Ждём подтверждение оплаты</h1>
+                  <h1>Ждём подтверждения</h1>
                   <p>
-                    Платёжная система обрабатывает платёж. Статус обновится сам. Можно уйти с этой страницы, таймер
-                    останется в шапке сайта.
+                    Статус платежа обновится автоматически.
                     {waited > SLOW_CONFIRM_SECONDS &&
                       " Подтверждение задерживается. Если деньги спишутся после окончания брони, мы вернём их автоматически."}
                   </p>
@@ -125,18 +133,27 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
                 </>
               ) : (
                 <>
-                  <h1>Оплатите билет</h1>
-                  <p>Место держится за вами, пока идёт таймер. Можно перейти на другую страницу, таймер будет виден в шапке.</p>
-                  <button type="button" className="btn btn--primary btn--wide" onClick={pay} disabled={busy}>
-                    {busy ? "Отправляем…" : "Оплатить"}
-                  </button>
+                  <h1>Место забронировано</h1>
+                  <p>Сохраним место за вами до конца отсчёта.</p>
+                  {PAYMENTS_ENABLED ? (
+                    <button type="button" className="btn btn--primary btn--wide" onClick={pay} disabled={busy}>
+                      <CreditCard size={19} aria-hidden="true" />
+                      {busy ? "Отправляем…" : `Оплатить ${PRICE}`}
+                    </button>
+                  ) : (
+                    <>
+                      <p className="hint">Онлайн-оплата пока недоступна.</p>
+                      <a className="btn btn--primary btn--wide" href="#/my">Мои билеты</a>
+                    </>
+                  )}
                 </>
               )}
             </>
           ) : booking.status === "paid" ? (
             <>
-              <h1>Оплачено</h1>
-              <p>Билет на место {booking.seat_id} ваш. Покажите номер брони на входе.</p>
+              <CircleCheck className="result-icon result-icon--paid" aria-hidden="true" />
+              <h1>Билет оплачен</h1>
+              <p>Покажите номер брони на входе в зал.</p>
               <div className="checkout-actions">
                 <a className="btn btn--primary" href="#/my">Мои билеты</a>
                 <a className="btn" href="#/">Купить ещё</a>
@@ -152,6 +169,7 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
             </>
           ) : booking.status === "cancelled" ? (
             <>
+              <RotateCcw className="result-icon" aria-hidden="true" />
               <h1>Бронь отменена</h1>
               <p>
                 {info?.refunded_payment
@@ -162,6 +180,7 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
             </>
           ) : booking.status === "refunded" ? (
             <>
+              <RotateCcw className="result-icon" aria-hidden="true" />
               <h1>Деньги возвращены</h1>
               <p>
                 {info?.refunded_payment
@@ -172,7 +191,8 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
             </>
           ) : (
             <>
-              <h1>Время на оплату вышло</h1>
+              <TimerOff className="result-icon" aria-hidden="true" />
+              <h1>Время вышло</h1>
               <p>Место освобождено. Если вы успели заплатить, деньги вернутся автоматически.</p>
               <a className="btn btn--primary" href="#/">Выбрать другое место</a>
             </>
@@ -183,7 +203,7 @@ export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say 
           {error && <p className="panel-error" role="alert">{error}</p>}
         </div>
       </div>
-      <a className="back-link" href="#/">Вернуться к схеме зала</a>
+      <a className="back-link" href="#/"><ArrowLeft size={17} aria-hidden="true" /> К схеме зала</a>
     </section>
   );
 }

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Seat } from "./api";
 import { auth, me, ownCancels, useSession, type MyBooking } from "./auth";
+import { seatLabel } from "./cinema";
 import { AdminPage } from "./components/admin/AdminPage";
 import { AuthPage } from "./components/AuthPage";
 import { CheckoutPage } from "./components/CheckoutPage";
-import { Hall, Legend, type SeatMark } from "./components/Hall";
+import { Hall, type SeatMark } from "./components/Hall";
 import { Header } from "./components/Header";
 import { MyBookingsPage } from "./components/MyBookingsPage";
 import { ProfilePage } from "./components/ProfilePage";
 import { usePoll } from "./hooks";
-import { reserveError, seatsWord } from "./messages";
+import { reserveError } from "./messages";
 import { go, loginHref, useRoute } from "./route";
 
 export function App() {
@@ -23,6 +24,7 @@ export function App() {
   const [mine, setMine] = useState<MyBooking[]>([]);
   const [mineLoaded, setMineLoaded] = useState(false);
   const [cancelWindow, setCancelWindow] = useState(1200);
+  const [selected, setSelected] = useState<number | null>(null);
   const [pendingSeat, setPendingSeat] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -66,12 +68,12 @@ export function App() {
       // tell about changes that happened while the user was elsewhere
       for (const b of list) {
         const was = previous.current.get(b.id);
-        if (was === "held" && b.status === "paid") say(`Оплачено: место ${b.seat_id} ваше.`);
-        if (was === "held" && b.status === "expired") say(`Время на оплату места ${b.seat_id} вышло, место освобождено.`);
-        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(`Оплата места ${b.seat_id} пришла поздно, деньги возвращены.`);
+        if (was === "held" && b.status === "paid") say(`Билет оплачен. ${seatLabel(b.seat_id)}.`);
+        if (was === "held" && b.status === "expired") say(`Время брони вышло. ${seatLabel(b.seat_id)} снова свободно.`);
+        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(`Оплата пришла после окончания брони (${seatLabel(b.seat_id)}). Деньги возвращены.`);
         // cancelled by an admin (own cancels already got their message)
         if ((was === "held" || was === "paid") && b.status !== was && (b.status === "cancelled" || b.status === "refunded") && !ownCancels.has(b.id))
-          say(`Администратор отменил бронь места ${b.seat_id}.${was === "paid" ? " Деньги возвращаются." : ""}`);
+          say(`Администратор отменил бронь (${seatLabel(b.seat_id)}).${was === "paid" ? " Деньги возвращаются." : ""}`);
       }
       previous.current = new Map(list.map((b) => [b.id, b.status]));
       setMine(list);
@@ -85,13 +87,13 @@ export function App() {
     setMine([]);
     setMineLoaded(false);
     previous.current = new Map();
-    if (session) setToast(null); // "please sign in" is no longer true
+    if (session?.token) setToast(null);
     else {
       // signed out by the server (blocked, expired): say why, wherever the user is
       const reason = auth.takeReason();
       if (reason) say(reason);
     }
-  }, [session, session?.token, say]);
+  }, [session?.token, say]);
 
   const held = mine.filter((b) => b.status === "held");
   usePoll(loadMine, held.length > 0 ? 2000 : 5000, !!user);
@@ -114,8 +116,11 @@ export function App() {
 
   async function pick(seatId: number) {
     if (!user) {
-      say("Войдите или зарегистрируйтесь, чтобы купить билет.");
       go(loginHref("#/"));
+      return;
+    }
+    if (marks.get(seatId) === "mine-paid") {
+      go("#/my");
       return;
     }
     const own = held.find((b) => b.seat_id === seatId);
@@ -126,6 +131,7 @@ export function App() {
     setPendingSeat(seatId);
     try {
       const b = await me.reserve(seatId);
+      setSelected(null);
       void loadMine();
       go(`#/checkout/${b.id}`);
     } catch (err) {
@@ -136,12 +142,10 @@ export function App() {
     }
   }
 
-  const free = seats?.filter((s) => s.status === "free").length ?? 0;
-
   return (
     <>
       <Header route={route} username={user?.username ?? null} isAdmin={isAdmin} held={held} />
-      <main>
+      <main className={route.page === "hall" ? "cinema-page" : "secondary-page"}>
         {route.page === "login" || route.page === "register" ? (
           <AuthPage key={route.page} mode={route.page} next={route.next} />
         ) : route.page === "checkout" && user && route.param ? (
@@ -168,33 +172,8 @@ export function App() {
             }}
           />
         ) : (
-          <section className="stage" aria-labelledby="hall-title">
-            <div className="stage-head">
-              <h1 id="hall-title">Выберите место</h1>
-              {seats && (
-                <p className="summary">
-                  Свободно <strong>{free}</strong> из {seats.length} {seatsWord(seats.length)}
-                </p>
-              )}
-            </div>
-            {!user && (
-              <p className="guest-note">
-                Смотреть схему можно без входа. Чтобы купить билет, <a href={loginHref("#/")}>войдите</a> или{" "}
-                <a href={`#/register?next=${encodeURIComponent("#/")}`}>зарегистрируйтесь</a>.
-              </p>
-            )}
-            {seatsDown && (
-              <p className="banner" role="status">
-                Нет связи с сервером. Схема может быть устаревшей, пробуем снова каждые 2 секунды.
-              </p>
-            )}
-            {seats ? (
-              <Hall seats={seats} marks={marks} pending={pendingSeat} onPick={pick} />
-            ) : (
-              !seatsDown && <p className="hall-empty">Загружаем схему зала…</p>
-            )}
-            {seats && seats.length > 0 && <Legend />}
-          </section>
+          <Hall seats={seats} marks={marks} pending={pendingSeat} onPick={pick} offline={seatsDown}
+            selected={selected} onSelect={setSelected} loggedIn={!!user} />
         )}
       </main>
 

@@ -1,3 +1,5 @@
+import { ArrowUpRight, Clock3, History, Ticket } from "lucide-react";
+import { FILM, PAYMENTS_ENABLED, POSTER, PRICE, seatLabel } from "../cinema";
 import { formatClock, secondsLeft } from "../api";
 import type { MyBooking } from "../auth";
 import { useTick } from "../hooks";
@@ -23,52 +25,58 @@ export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChange
     onChanged();
   };
   return (
-    <section className="page">
-      <h1>Мои билеты</h1>
+    <section className="page wallet">
+      <div className="wallet-head">
+        <h1>Мои билеты</h1>
+        <a className="back-link" href="#/profile"><History size={17} aria-hidden="true" /> История покупок</a>
+      </div>
       {!loaded ? (
         <p className="lead">Загружаем…</p>
       ) : current.length === 0 ? (
-        <>
-          <p className="lead">
-            Сейчас у вас нет билетов и неоплаченных броней.
-            {items.length > 0 && " Прошлые покупки, отмены и возвраты есть в профиле."}
-          </p>
-          <div className="checkout-actions">
-            <a className="btn btn--primary" href="#/">Выбрать место</a>
-            {items.length > 0 && <a className="btn" href="#/profile">История покупок</a>}
-          </div>
-        </>
+        <div className="empty-wallet">
+          <Ticket size={46} strokeWidth={1.45} aria-hidden="true" />
+          <h2>Билетов пока нет</h2>
+          <p>Выберите место на схеме зала, чтобы забронировать билет.</p>
+          <a className="btn btn--primary" href="#/">Выбрать место</a>
+        </div>
       ) : (
         <>
           <p className="lead">
-            Неоплаченную бронь можно отменить, пока идёт таймер. Оплаченный билет можно вернуть в течение{" "}
-            {Math.round(windowSeconds / 60)} минут после оплаты, деньги вернутся на карту. Вся история есть в{" "}
-            <a href="#/profile">профиле</a>.
+            Бронь можно отменить до конца отсчёта. Возврат билета доступен в течение {Math.round(windowSeconds / 60)} мин. после оплаты.
           </p>
           <ul className="tickets">
             {current.map((b) => {
               const until = refundUntil(b.paid_at, windowSeconds);
               return (
                 <li key={b.id} className={`ticket ticket--${b.status}`}>
-                  <span className="ticket-seat">{b.seat_id}</span>
-                  <span className="ticket-body">
-                    <span className="ticket-status">
-                      {STATUS_LABEL[b.status]}
-                      {b.status === "held" && `, осталось ${formatClock(secondsLeft(b))}`}
-                    </span>
-                    <span className="ticket-meta">
-                      Бронь {b.id.slice(0, 8)}
-                      {b.status === "paid" && b.paid_at && `, оплачена в ${hhmm(b.paid_at)}`}
-                      {b.status === "paid" && (until ? `. Вернуть можно до ${hhmm(until)}` : isAdmin ? "" : ". Срок возврата прошёл")}
-                    </span>
-                  </span>
+                  <img className="ticket-thumbnail" src={POSTER} loading="lazy" alt="" />
+                  <div className="ticket-body">
+                    <a className="ticket-film" href={`#/checkout/${b.id}`}>
+                      {FILM} <ArrowUpRight aria-hidden="true" size={18} />
+                    </a>
+                    <span>Зал 1 · {seatLabel(b.seat_id)}</span>
+                    <span className="ticket-meta" title={b.id}>Бронь № {b.id.slice(0, 8)} · {PRICE}</span>
+                  </div>
+                  <div className="ticket-state">
+                    <span className={`badge badge--${b.status}`}>{STATUS_LABEL[b.status]}</span>
+                    {b.status === "held" && (
+                      <strong className="ticket-clock"><Clock3 size={15} aria-hidden="true" /> {formatClock(secondsLeft(b))}</strong>
+                    )}
+                    {b.status === "paid" && b.paid_at && (
+                      <span className="ticket-meta">
+                        Оплата в {hhmm(b.paid_at)}
+                        {until ? ` · Возврат до ${hhmm(until)}` : isAdmin ? "" : " · Срок возврата прошёл"}
+                      </span>
+                    )}
+                  </div>
                   <span className="ticket-actions">
                     {b.status === "held" && (
                       <>
-                        <a className="btn btn--primary btn--small" href={`#/checkout/${b.id}`}>Оплатить</a>
+                        <a className="btn btn--primary btn--small" href={`#/checkout/${b.id}`}>{PAYMENTS_ENABLED ? "Оплатить" : "Открыть бронь"}</a>
                         <CancelButton id={b.id} seatId={b.seat_id} paid={false} label="Отменить" onDone={done} onError={say} />
                       </>
                     )}
+                    {b.status === "paid" && <a className="btn btn--small" href={`#/checkout/${b.id}`}>Открыть билет</a>}
                     {b.status === "paid" && (until || isAdmin) && (
                       <CancelButton id={b.id} seatId={b.seat_id} paid onDone={done} onError={say} />
                     )}

@@ -11,7 +11,7 @@ describe("cancel", () => {
     expect(refundUntil(null, 1200)).toBeNull();
   });
   it("says what happened to the money", () => {
-    expect(cancelDone({ refund: null }, 5)).toBe("Бронь места 5 отменена, место свободно.");
+    expect(cancelDone({ refund: null }, 5)).toBe("Бронь отменена (Ряд 1 · Место 5), место свободно.");
     expect(cancelDone({ refund: "refunded" }, 5)).toContain("деньги вернулись");
     expect(cancelDone({ refund: "pending" }, 5)).toContain("нескольких минут");
     expect(cancelError(new ApiError(409, "Билет можно вернуть только в течение 20 минут после оплаты"))).toContain("20 минут");
