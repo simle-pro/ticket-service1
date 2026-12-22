@@ -1,0 +1,96 @@
+services:
+  db:
+    image: postgres:16
+    command: ["postgres", "-c", "max_connections=200"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Missing BOOKING_DB_PASSWORD}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Missing PAYMENT_DB_PASSWORD}
+      TZ: UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  booking-service:
+    build: ./booking-service
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TEAM_TOKEN: ${TEAM_TOKEN:?Missing TEAM_TOKEN}
+      BOOKING_DATABASE_URL: ${BOOKING_DATABASE_URL:?Missing BOOKING_DATABASE_URL}
+      DATABASE_URL: ${BOOKING_DATABASE_URL}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:?Missing PAYMENT_SERVICE_URL}
+      HOLD_SECONDS: ${HOLD_SECONDS:-300}
+      TICKET_SECONDS: ${TICKET_SECONDS:-10800}
+    networks: [data, api]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 5s
+
+  payment-service:
+    build: ./payment-service
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TEAM_TOKEN: ${TEAM_TOKEN:?Missing TEAM_TOKEN}
+      PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Missing PAYMENT_DATABASE_URL}
+      DATABASE_URL: ${PAYMENT_DATABASE_URL}
+      BOOKING_SERVICE_URL: ${BOOKING_SERVICE_URL:?Missing BOOKING_SERVICE_URL}
+      PAYMENT_URL: ${PAYMENT_URL:-}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      PAYMENT_AMOUNT: ${PAYMENT_AMOUNT:-100}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-5}
+      PAY_BUDGET_SECONDS: ${PAY_BUDGET_SECONDS:-25}
+      PAY_EXTERNAL_BUDGET_SECONDS: ${PAY_EXTERNAL_BUDGET_SECONDS:-12}
+      WEBHOOK_BUDGET_SECONDS: ${WEBHOOK_BUDGET_SECONDS:-22}
+      RECONCILE_ENABLED: ${RECONCILE_ENABLED:-true}
+      RECONCILE_INTERVAL_SECONDS: ${RECONCILE_INTERVAL_SECONDS:-5}
+      RECONCILE_AFTER_SECONDS: ${RECONCILE_AFTER_SECONDS:-10}
+      CREATING_FAIL_AFTER_SECONDS: ${CREATING_FAIL_AFTER_SECONDS:-30}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+      LOG_DB_POOL_SIZE: ${LOG_DB_POOL_SIZE:-10}
+      LOG_DB_MAX_OVERFLOW: ${LOG_DB_MAX_OVERFLOW:-10}
+      LOCK_TIMEOUT_MS: ${LOCK_TIMEOUT_MS:-15000}
+    networks: [data, api]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      booking-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./proxy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [api]
+
+networks:
+  api:
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

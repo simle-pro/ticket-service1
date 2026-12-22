@@ -1,7 +1,40 @@
 # DB — таблицы, поля, индексы
 
 ## booking_db (Ysuf)
-_Заполняет Ysuf._
+Контейнер PostgreSQL выполняет [init.sql](../db/init.sql) при первом создании тома. Роли `booking` и `payment` владеют своими базами. Подключение каждой роли ко второй базе запрещено. [Схема зала](../booking-service/app/infrastructure/schema.sql) применяется при запуске приложения под общей блокировкой инициализации. Времена хранятся в UTC.
+
+### `seats` и `settings`
+
+| Таблица и поле | Тип | Назначение |
+| --- | --- | --- |
+| `seats.id` | integer PK | Положительный номер места |
+| `seats.status` | text NOT NULL | CHECK разрешает `free`, `held` или `sold`. Начальное значение `free` |
+| `settings.id` | boolean PK | CHECK допускает только true, поэтому строка одна |
+| `settings.hold_seconds` | integer NOT NULL | Положительный срок для новых броней |
+
+При первой вставке настроек создаётся 100 мест. Повторный запуск сохраняет настройки и зал. Сброс выполняет `TRUNCATE bookings, seats`, заполняет места через `generate_series` и обновляет срок в одной транзакции.
+
+### `bookings`
+
+| Поле | Тип | Назначение |
+| --- | --- | --- |
+| `id` | uuid PK | UUIDv4, создаётся заново даже после сброса |
+| `seat_id` | integer NOT NULL FK | Ссылка на `seats.id` |
+| `status` | text NOT NULL | CHECK допускает `held`, `paid`, `expired` и `refunded` |
+| `expires_at` | timestamptz NOT NULL | Крайний срок оплаты |
+| `created_at` | timestamptz NOT NULL | Время создания по часам PostgreSQL |
+| `paid_payment_id` | text NULL | Локальный идентификатор засчитанного платежа Яхьё |
+| `paid_at` | timestamptz NULL | Момент успешного подтверждения |
+| `valid_until` | timestamptz NULL | Конец билета. Для бессрочного билета остаётся NULL |
+| `is_active` | boolean NOT NULL | Удерживает ли эта запись место до освобождения |
+
+`ck_booking_activity` требует активности для `held` и запрещает её для `expired` и `refunded`. У `paid` флаг зависит от срока билета. `ck_booking_payment` проверяет наличие платежа и времени оплаты только у `paid`, а также порядок дат.
+
+| Индекс | Колонки и условие | Назначение |
+| --- | --- | --- |
+| `uq_active_booking_per_seat` | UNIQUE `(seat_id) WHERE is_active` | Одна активная запись и произвольное число исторических |
+| `ix_held_expiry` | `(expires_at) WHERE is_active AND status = 'held'` | Поиск истёкших броней |
+| `ix_ticket_expiry` | `(valid_until) WHERE is_active AND status = 'paid' AND valid_until IS NOT NULL` | Поиск закончившихся билетов |
 
 ## payment_db (Yahyo)
 

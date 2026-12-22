@@ -1,0 +1,13 @@
+import /etc/caddy/routes.caddy
+
+student7.softclub.tj {
+	import primary
+}
+
+student8.softclub.tj {
+	route {
+		import guard
+		import payment
+		respond 404
+	}
+}

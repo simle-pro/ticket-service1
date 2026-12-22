@@ -1,0 +1,25 @@
+name: ysuf-booking-tests
+services:
+  db-test:
+    image: postgres:16
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: booking_test
+      POSTGRES_PASSWORD: isolated-test-only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "booking_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  tests:
+    build:
+      context: ./booking-service
+      dockerfile: Dockerfile.test
+    depends_on:
+      db-test:
+        condition: service_healthy
+    environment:
+      TEST_DATABASE_URL: postgresql://postgres:isolated-test-only@db-test/booking_test
+    command: ["sh", "-ec", "ruff check app tests && ruff format --check app tests && mypy app && pytest -q"]

@@ -1,0 +1,86 @@
+from secrets import compare_digest
+from typing import Annotated, cast
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+
+from app.api.schemas import (
+    BookingOut,
+    ConfirmationOut,
+    PaymentBody,
+    ReserveBody,
+    ResetBody,
+    SeatOut,
+)
+from app.application.errors import NotFound
+from app.application.service import BookingService
+from app.domain.models import Booking, Seat
+
+
+def require_team_token(
+    request: Request, x_team_token: Annotated[str | None, Header()] = None
+) -> None:
+    if x_team_token is None or not compare_digest(
+        request.app.state.team_token, x_team_token.encode()
+    ):
+        raise HTTPException(status_code=401, detail="Invalid team token")
+
+
+def get_service(request: Request) -> BookingService:
+    return cast(BookingService, request.app.state.service)
+
+
+def parse_id(booking_id: str) -> UUID:
+    try:
+        return UUID(booking_id)
+    except ValueError as exc:
+        raise NotFound("Booking not found") from exc
+
+
+Service = Annotated[BookingService, Depends(get_service)]
+BookingId = Annotated[UUID, Depends(parse_id)]
+public = APIRouter()
+protected = APIRouter(dependencies=[Depends(require_team_token)])
+
+
+@public.get("/health", include_in_schema=False)
+async def health(request: Request) -> dict[str, str]:
+    await request.app.state.pool.fetchval("SELECT 1", timeout=2)
+    return {"status": "ok"}
+
+
+@public.get("/seats", response_model=list[SeatOut])
+async def seats(service: Service) -> list[Seat]:
+    return await service.seats()
+
+
+@public.post("/bookings", status_code=201, response_model=BookingOut)
+async def reserve(body: ReserveBody, service: Service) -> Booking:
+    if not 1 <= body.seat_id <= 2_147_483_647:
+        raise NotFound("Seat not found")
+    return await service.reserve(body.seat_id)
+
+
+@public.get("/bookings/{booking_id}", response_model=BookingOut)
+@protected.get("/internal/bookings/{booking_id}", response_model=BookingOut)
+async def get_booking(booking_id: BookingId, service: Service) -> Booking:
+    return await service.get(booking_id)
+
+
+@protected.post("/test/reset")
+async def reset(body: ResetBody, service: Service) -> dict[str, str]:
+    await service.reset(body.seats, body.hold_seconds)
+    return {"status": "ok"}
+
+
+@protected.post("/internal/bookings/{booking_id}/confirm")
+async def confirm(booking_id: BookingId, body: PaymentBody, service: Service) -> ConfirmationOut:
+    return ConfirmationOut(result=await service.confirm(booking_id, body.payment_id))
+
+
+@protected.post("/internal/bookings/{booking_id}/mark-refunded")
+async def mark_refunded(
+    booking_id: BookingId, body: PaymentBody, service: Service
+) -> dict[str, str]:
+    await service.mark_refunded(booking_id)
+    return {"status": "ok"}

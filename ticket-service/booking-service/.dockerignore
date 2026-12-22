@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!app/
+app/**/__pycache__
+app/**/*.pyc
+!requirements-dev.txt
+!pyproject.toml
+!tests/
+tests/**/__pycache__
+tests/**/*.pyc
