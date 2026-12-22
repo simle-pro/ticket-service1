@@ -1,0 +1,13 @@
+services:
+  phone:
+    image: caddy:2-alpine
+    ports:
+      - "${PARTER_HOST:?Set PARTER_HOST}:8443:8443"
+    environment:
+      PARTER_HOST: ${PARTER_HOST}
+      PARTER_DEVICE: ${PARTER_DEVICE:?Run the Android setup}
+    volumes:
+      - ./android/mobile.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./android/.private/tls:/tls:ro
+    networks: [api]
+    restart: "no"

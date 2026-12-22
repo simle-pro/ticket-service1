@@ -7,32 +7,38 @@
 
 | Таблица и поле | Тип | Назначение |
 | --- | --- | --- |
-| `seats.id` | integer PK | Положительный номер места |
+| `seats.film_id` | smallint NOT NULL | Фильм от 1 до 4, первая часть первичного ключа |
+| `seats.id` | integer NOT NULL | Положительный номер места внутри фильма, вторая часть первичного ключа |
 | `seats.status` | text NOT NULL | CHECK разрешает `free`, `held` или `sold`. Начальное значение `free` |
 | `settings.id` | boolean PK | CHECK допускает только true, поэтому строка одна |
 | `settings.hold_seconds` | integer NOT NULL | Положительный срок для новых броней |
 
-При первой вставке настроек создаётся 100 мест. Повторный запуск сохраняет настройки и зал. Сброс выполняет `TRUNCATE bookings, seats`, заполняет места через `generate_series` и обновляет срок в одной транзакции.
+При первой вставке настроек для каждого из четырёх фильмов создаётся по 100 мест. Повторный запуск сохраняет настройки и брони. Сброс выполняет `TRUNCATE bookings, seats`, заполняет места для всех фильмов через `generate_series` и обновляет общий срок брони в одной транзакции.
 
 ### `bookings`
 
 | Поле | Тип | Назначение |
 | --- | --- | --- |
 | `id` | uuid PK | UUIDv4, создаётся заново даже после сброса |
-| `seat_id` | integer NOT NULL FK | Ссылка на `seats.id` |
-| `status` | text NOT NULL | CHECK допускает `held`, `paid`, `expired` и `refunded` |
+| `film_id` | smallint NOT NULL | Номер фильма, по умолчанию 1 |
+| `seat_id` | integer NOT NULL | Вместе с `film_id` образует внешний ключ на `seats(film_id, id)` |
+| `status` | text NOT NULL | CHECK `ck_booking_status_v2`: `held`, `paid`, `expired`, `refunded`, `cancelled` |
 | `expires_at` | timestamptz NOT NULL | Крайний срок оплаты |
 | `created_at` | timestamptz NOT NULL | Время создания по часам PostgreSQL |
 | `paid_payment_id` | text NULL | Локальный идентификатор засчитанного платежа Яхьё |
 | `paid_at` | timestamptz NULL | Момент успешного подтверждения |
 | `valid_until` | timestamptz NULL | Конец билета. Для бессрочного билета остаётся NULL |
 | `is_active` | boolean NOT NULL | Удерживает ли эта запись место до освобождения |
+| `refund_payment_id` | text NULL | У отменённого оплаченного билета: платёж, который нужно вернуть. `paid_at` при этом сохраняется для истории |
+| `cancelled_at` | timestamptz NULL | Когда бронь отменил покупатель или админ |
 
-`ck_booking_activity` требует активности для `held` и запрещает её для `expired` и `refunded`. У `paid` флаг зависит от срока билета. `ck_booking_payment` проверяет наличие платежа и времени оплаты только у `paid`, а также порядок дат.
+`ck_booking_activity_v2` требует активности для `held` и запрещает её для `expired`, `refunded` и `cancelled`. У `paid` флаг зависит от срока билета. `ck_booking_payment_v2` проверяет наличие платежа и времени оплаты у `paid`, порядок дат, и разрешает `paid_at` у неоплаченного статуса только вместе с `refund_payment_id` (билет вернули).
+
+При первом запуске новой версии `schema.sql` обновляет прежнюю схему в одной транзакции под блокировкой инициализации. Существующие места и брони получают `film_id = 1` с сохранением статусов, платежей и сроков. Для фильмов 2–4 копируются номера кресел со статусом `free`. Повторные запуски пропускают эту миграцию. Для баз без поддержки отмены скрипт также добавляет её поля и ограничения `_v2`.
 
 | Индекс | Колонки и условие | Назначение |
 | --- | --- | --- |
-| `uq_active_booking_per_seat` | UNIQUE `(seat_id) WHERE is_active` | Одна активная запись и произвольное число исторических |
+| `uq_active_booking_per_film_seat` | UNIQUE `(film_id, seat_id) WHERE is_active` | Одна активная бронь каждого кресла на конкретный фильм и произвольное число исторических записей |
 | `ix_held_expiry` | `(expires_at) WHERE is_active AND status = 'held'` | Поиск истёкших броней |
 | `ix_ticket_expiry` | `(valid_until) WHERE is_active AND status = 'paid' AND valid_until IS NOT NULL` | Поиск закончившихся билетов |
 
@@ -114,12 +120,13 @@ creating ──(внешний POST /payments ок)──► processing ──we
 `POST /internal/reset` делает `TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY`.
 
 ## auth_db (auth-service)
-Создаётся `db/init.sql` (роль `auth`). Таблицы auth-service создаёт сам при старте (`create_all` под advisory lock).
+Создаётся `db/init.sql` (роль `auth`). Сервис создаёт таблицы при запуске под транзакционной блокировкой. Если в `user_bookings` ещё нет `film_id`, сервис добавляет этот столбец, сохраняя прежние привязки за фильмом 1.
 
 | Таблица | Колонки |
 |---|---|
 | `users` | `id` uuid PK, `username`, `username_key` (lower, UNIQUE), `password_hash` (scrypt n=2^14, r=8, p=1, соль 16 байт), `role` (`buyer`/`admin`, CHECK), `blocked`, `created_at` |
-| `user_bookings` | `booking_id` uuid PK, `user_id` → users (CASCADE, индекс), `seat_id`, `created_at` — чья бронь; сама бронь хранится в booking_db |
+| `user_bookings` | `booking_id` uuid PK, `user_id` → users (CASCADE, индекс), `film_id` от 1 до 4, `seat_id`, `created_at`. Текущий статус хранится в booking_db |
+| `cancel_jobs` | `booking_id` uuid PK, `window_seconds` (NULL — без ограничения), `attempts`, `updated_at` — отмена, у которой ещё не вернули деньги; фоновая задача повторяет её каждые 10 с |
 
 Если `postgres_data` создан до появления auth-service, `init.sql` больше не запускается. Тогда базу нужно создать вручную один раз:
 ```sh

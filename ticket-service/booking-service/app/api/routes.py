@@ -3,10 +3,13 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from app.api.schemas import (
     AdminBookingOut,
     BookingOut,
+    CancelBody,
+    CancelOut,
     ConfirmationOut,
     PaymentBody,
     ReserveBody,
@@ -15,7 +18,7 @@ from app.api.schemas import (
 )
 from app.application.errors import NotFound
 from app.application.service import BookingService
-from app.domain.models import Booking, Seat
+from app.domain.models import Booking, CancelOutcome, Seat
 
 
 def require_team_token(
@@ -51,15 +54,15 @@ async def health(request: Request) -> dict[str, str]:
 
 
 @public.get("/seats", response_model=list[SeatOut])
-async def seats(service: Service) -> list[Seat]:
-    return await service.seats()
+async def seats(service: Service, film_id: Annotated[int, Query(ge=1, le=4)] = 1) -> list[Seat]:
+    return await service.seats(film_id)
 
 
 @public.post("/bookings", status_code=201, response_model=BookingOut)
 async def reserve(body: ReserveBody, service: Service) -> Booking:
     if not 1 <= body.seat_id <= 2_147_483_647:
         raise NotFound("Seat not found")
-    return await service.reserve(body.seat_id)
+    return await service.reserve(body.seat_id, body.film_id)
 
 
 @protected.get("/internal/bookings", response_model=list[AdminBookingOut])
@@ -92,3 +95,27 @@ async def mark_refunded(
 ) -> dict[str, str]:
     await service.mark_refunded(booking_id)
     return {"status": "ok"}
+
+
+@protected.get("/internal/bookings/{booking_id}/details", response_model=AdminBookingOut)
+async def booking_details(booking_id: BookingId, service: Service) -> Booking:
+    return await service.get(booking_id)
+
+
+@protected.post("/internal/bookings/{booking_id}/cancel", response_model=CancelOut)
+async def cancel(
+    booking_id: BookingId, body: CancelBody, service: Service
+) -> CancelOut | JSONResponse:
+    booking, outcome = await service.cancel(booking_id, body.window_seconds)
+    if outcome is CancelOutcome.TOO_LATE:
+        return JSONResponse(
+            {"detail": "Cancel window has passed", "reason": outcome.value}, status_code=409
+        )
+    if outcome is CancelOutcome.NOT_CANCELLABLE:
+        return JSONResponse(
+            {"detail": f"Booking is {booking.status.value}", "reason": outcome.value},
+            status_code=409,
+        )
+    return CancelOut(
+        result=outcome.value, status=booking.status, payment_id=booking.refund_payment_id
+    )

@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      "/api": toApi,
+      "/webhooks": toApi,
       "/seats": toApi,
       "/bookings": toApi,
       "/test": toApi,

@@ -3,6 +3,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+ARG VITE_PAYMENTS_ENABLED=true
 RUN npm test && npm run build
 
 FROM nginx:1.29-alpine

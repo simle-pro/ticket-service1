@@ -12,7 +12,11 @@ from app.domain.models import Booking, BookingStatus, Seat, SeatStatus
 
 _SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 _RESET_LOCK_KEY = 71001
-_INSERT_SEATS = "INSERT INTO seats (id) SELECT generate_series(1, $1::integer)"
+_INSERT_SEATS = """
+INSERT INTO seats (film_id, id)
+SELECT film, seat FROM generate_series(1, 4) AS film
+CROSS JOIN generate_series(1, $1::integer) AS seat
+"""
 
 _DUE = """b.is_active AND (
     (b.status = 'held' AND b.expires_at <= statement_timestamp()) OR
@@ -20,13 +24,13 @@ _DUE = """b.is_active AND (
 )"""
 _RELEASE_DUE = f"""
 WITH locked_seats AS MATERIALIZED (
-    SELECT s.id FROM seats s
-    JOIN bookings b ON b.seat_id = s.id
+    SELECT s.film_id, s.id FROM seats s
+    JOIN bookings b ON b.seat_id = s.id AND b.film_id = s.film_id
     WHERE {_DUE}
-    ORDER BY s.id FOR UPDATE OF s
+    ORDER BY s.film_id, s.id FOR UPDATE OF s
 ), due AS MATERIALIZED (
     SELECT b.id FROM locked_seats s
-    JOIN bookings b ON b.seat_id = s.id
+    JOIN bookings b ON b.seat_id = s.id AND b.film_id = s.film_id
     WHERE {_DUE}
     FOR UPDATE OF b
 ), released AS (
@@ -35,10 +39,10 @@ WITH locked_seats AS MATERIALIZED (
         status = CASE WHEN b.status = 'held' THEN 'expired' ELSE b.status END
     FROM due
     WHERE b.id = due.id
-    RETURNING b.seat_id
+    RETURNING b.film_id, b.seat_id
 )
 UPDATE seats AS s SET status = 'free'
-FROM released WHERE s.id = released.seat_id
+FROM released WHERE s.id = released.seat_id AND s.film_id = released.film_id
 """
 
 
@@ -61,6 +65,7 @@ def _booking(row: asyncpg.Record | None) -> Booking | None:
     return Booking(
         id=row["id"],
         seat_id=row["seat_id"],
+        film_id=row["film_id"],
         status=BookingStatus(row["status"]),
         expires_at=row["expires_at"],
         created_at=row["created_at"],
@@ -68,6 +73,8 @@ def _booking(row: asyncpg.Record | None) -> Booking | None:
         paid_payment_id=row["paid_payment_id"],
         paid_at=row["paid_at"],
         valid_until=row["valid_until"],
+        refund_payment_id=row["refund_payment_id"],
+        cancelled_at=row["cancelled_at"],
     )
 
 
@@ -83,31 +90,40 @@ class PostgresRepository:
         seconds: int = await self.db.fetchval("SELECT hold_seconds FROM settings WHERE id")
         return seconds
 
-    async def list_seats(self) -> list[Seat]:
+    async def list_seats(self, film_id: int) -> list[Seat]:
         rows = await self.db.fetch(
             f"""SELECT s.id, CASE WHEN {_DUE} THEN 'free' ELSE s.status END AS status
                 FROM seats s
-                LEFT JOIN bookings b ON b.seat_id = s.id AND b.is_active
-                ORDER BY s.id"""
+                LEFT JOIN bookings b
+                  ON b.seat_id = s.id AND b.film_id = s.film_id AND b.is_active
+                WHERE s.film_id = $1
+                ORDER BY s.id""",
+            film_id,
         )
         return [Seat(row["id"], SeatStatus(row["status"])) for row in rows]
 
-    async def lock_seat(self, seat_id: int) -> Seat | None:
+    async def lock_seat(self, seat_id: int, film_id: int) -> Seat | None:
         row = await self.db.fetchrow(
-            "SELECT id, status FROM seats WHERE id = $1 FOR UPDATE", seat_id
+            "SELECT id, status FROM seats WHERE id = $1 AND film_id = $2 FOR UPDATE",
+            seat_id,
+            film_id,
         )
         return Seat(row["id"], SeatStatus(row["status"])) if row else None
 
-    async def lock_active(self, seat_id: int) -> Booking | None:
+    async def lock_active(self, seat_id: int, film_id: int) -> Booking | None:
         return _booking(
             await self.db.fetchrow(
-                "SELECT * FROM bookings WHERE seat_id = $1 AND is_active FOR UPDATE", seat_id
+                """SELECT * FROM bookings
+                   WHERE seat_id = $1 AND film_id = $2 AND is_active FOR UPDATE""",
+                seat_id,
+                film_id,
             )
         )
 
     async def lock_booking(self, booking_id: UUID) -> Booking | None:
         seat_id = await self.db.fetchval(
-            """SELECT s.id FROM seats s JOIN bookings b ON b.seat_id = s.id
+            """SELECT s.id FROM seats s
+               JOIN bookings b ON b.seat_id = s.id AND b.film_id = s.film_id
                WHERE b.id = $1 FOR UPDATE OF s""",
             booking_id,
         )
@@ -117,31 +133,41 @@ class PostgresRepository:
             await self.db.fetchrow("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", booking_id)
         )
 
-    async def set_seat_status(self, seat_id: int, status: SeatStatus) -> None:
-        await self.db.execute("UPDATE seats SET status = $2 WHERE id = $1", seat_id, status)
+    async def set_seat_status(self, seat_id: int, film_id: int, status: SeatStatus) -> None:
+        await self.db.execute(
+            "UPDATE seats SET status = $3 WHERE id = $1 AND film_id = $2",
+            seat_id,
+            film_id,
+            status,
+        )
 
     async def add(self, booking: Booking) -> None:
         await self.db.execute(
-            """INSERT INTO bookings (id, seat_id, status, expires_at, is_active, created_at)
-               VALUES ($1, $2, $3, $4, $5, $6)""",
+            """INSERT INTO bookings
+                   (id, seat_id, status, expires_at, is_active, created_at, film_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)""",
             booking.id,
             booking.seat_id,
             booking.status,
             booking.expires_at,
             booking.is_active,
             booking.created_at,
+            booking.film_id,
         )
 
     async def update(self, booking: Booking) -> None:
         await self.db.execute(
             """UPDATE bookings SET status = $2, is_active = $3, paid_payment_id = $4,
-               paid_at = $5, valid_until = $6 WHERE id = $1""",
+               paid_at = $5, valid_until = $6, refund_payment_id = $7, cancelled_at = $8
+               WHERE id = $1""",
             booking.id,
             booking.status,
             booking.is_active,
             booking.paid_payment_id,
             booking.paid_at,
             booking.valid_until,
+            booking.refund_payment_id,
+            booking.cancelled_at,
         )
 
     async def release_due(self) -> None:

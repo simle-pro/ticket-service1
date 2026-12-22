@@ -132,6 +132,31 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://student8.softclub.tj/internal/
 
 Ожидаются список мест и два ответа 404. После проверки сообщите преподавателю основной адрес `https://student7.softclub.tj` и дополнительный адрес `https://student8.softclub.tj`.
 
+## Создать суперпользователя (админа)
+
+Команда работает в запущенном контейнере auth-service, локально и на сервере одинаково:
+
+```sh
+# спросит логин и пароль (пароль не виден при вводе, нужно ввести дважды)
+docker compose exec auth-service python -m app.createsuperuser
+
+# логин сразу
+docker compose exec auth-service python -m app.createsuperuser --username boss
+
+# уже есть такой пользователь: сделать админом, разблокировать и сменить пароль
+docker compose exec auth-service python -m app.createsuperuser --username boss --set-password
+
+# без вопросов, для скриптов: пароль из stdin
+printf '%s' 'long-password-123' | docker compose exec -T auth-service \
+  python -m app.createsuperuser --username boss --password-stdin
+```
+
+- **Новый пользователь** создаётся с ролью «админ».
+- **Существующий** становится админом и разблокируется; пароль меняется только с `--set-password` или `--password-stdin`.
+- **Логин:** 3–32 символа (латиница, цифры, `.` `_` `-`). **Пароль:** не короче 8.
+- **Коды выхода:** 0 — готово, 2 — неверный логин или пароль, 1 — отменено.
+- **Режим nginx:** в `docker compose` добавь те же `-f` файлы, что и при запуске.
+
 ## Эксплуатация и сохранность данных
 
 - Для обновления кода или окружения используйте `docker compose up -d --build --wait`. Для обычного перезапуска процесса подходит `docker compose restart booking-service`.

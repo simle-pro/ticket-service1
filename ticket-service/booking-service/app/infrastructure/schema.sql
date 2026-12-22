@@ -6,28 +6,77 @@ CREATE TABLE IF NOT EXISTS seats (
 CREATE TABLE IF NOT EXISTS bookings (
     id uuid PRIMARY KEY,
     seat_id integer NOT NULL REFERENCES seats(id),
-    status text NOT NULL CHECK (status IN ('held', 'paid', 'expired', 'refunded')),
+    status text NOT NULL,
     expires_at timestamptz NOT NULL,
     paid_payment_id text,
     paid_at timestamptz,
     valid_until timestamptz,
     is_active boolean NOT NULL,
     created_at timestamptz NOT NULL,
-    CONSTRAINT ck_booking_activity CHECK (
+    refund_payment_id text,
+    cancelled_at timestamptz,
+    CONSTRAINT ck_booking_status_v2 CHECK (
+        status IN ('held', 'paid', 'expired', 'refunded', 'cancelled')
+    ),
+    CONSTRAINT ck_booking_activity_v2 CHECK (
         (status = 'held' AND is_active)
         OR status = 'paid'
-        OR (status IN ('expired', 'refunded') AND NOT is_active)
+        OR (status IN ('expired', 'refunded', 'cancelled') AND NOT is_active)
     ),
-    CONSTRAINT ck_booking_payment CHECK (
+    CONSTRAINT ck_booking_payment_v2 CHECK (
         (status = 'paid' AND paid_payment_id IS NOT NULL AND paid_at IS NOT NULL
             AND (valid_until IS NULL OR valid_until > paid_at))
-        OR (status <> 'paid' AND paid_payment_id IS NULL
-            AND paid_at IS NULL AND valid_until IS NULL)
+        OR (status <> 'paid' AND paid_payment_id IS NULL AND valid_until IS NULL
+            AND (paid_at IS NULL OR refund_payment_id IS NOT NULL))
     )
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_per_seat
-    ON bookings (seat_id) WHERE is_active;
+-- Databases created before cancellation existed: add the columns and swap the checks once.
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_payment_id text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_booking_status_v2') THEN
+        ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_status_check;
+        ALTER TABLE bookings DROP CONSTRAINT IF EXISTS ck_booking_activity;
+        ALTER TABLE bookings DROP CONSTRAINT IF EXISTS ck_booking_payment;
+        ALTER TABLE bookings ADD CONSTRAINT ck_booking_status_v2 CHECK (
+            status IN ('held', 'paid', 'expired', 'refunded', 'cancelled'));
+        ALTER TABLE bookings ADD CONSTRAINT ck_booking_activity_v2 CHECK (
+            (status = 'held' AND is_active)
+            OR status = 'paid'
+            OR (status IN ('expired', 'refunded', 'cancelled') AND NOT is_active));
+        ALTER TABLE bookings ADD CONSTRAINT ck_booking_payment_v2 CHECK (
+            (status = 'paid' AND paid_payment_id IS NOT NULL AND paid_at IS NOT NULL
+                AND (valid_until IS NULL OR valid_until > paid_at))
+            OR (status <> 'paid' AND paid_payment_id IS NULL AND valid_until IS NULL
+                AND (paid_at IS NULL OR refund_payment_id IS NOT NULL)));
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'seats'::regclass AND attname = 'film_id' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE seats ADD COLUMN film_id smallint NOT NULL DEFAULT 1
+            CHECK (film_id BETWEEN 1 AND 4);
+        ALTER TABLE bookings ADD COLUMN film_id smallint NOT NULL DEFAULT 1;
+        ALTER TABLE bookings DROP CONSTRAINT bookings_seat_id_fkey;
+        ALTER TABLE seats DROP CONSTRAINT seats_pkey;
+        ALTER TABLE seats ADD PRIMARY KEY (film_id, id);
+        ALTER TABLE bookings ADD CONSTRAINT bookings_film_seat_fkey
+            FOREIGN KEY (film_id, seat_id) REFERENCES seats (film_id, id);
+        DROP INDEX IF EXISTS uq_active_booking_per_seat;
+        INSERT INTO seats (film_id, id)
+        SELECT film, s.id FROM seats s CROSS JOIN generate_series(2, 4) AS film
+        WHERE s.film_id = 1;
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_per_film_seat
+    ON bookings (film_id, seat_id) WHERE is_active;
 CREATE INDEX IF NOT EXISTS ix_held_expiry
     ON bookings (expires_at) WHERE is_active AND status = 'held';
 CREATE INDEX IF NOT EXISTS ix_ticket_expiry

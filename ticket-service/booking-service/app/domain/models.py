@@ -15,11 +15,18 @@ class BookingStatus(StrEnum):
     PAID = "paid"
     EXPIRED = "expired"
     REFUNDED = "refunded"
+    CANCELLED = "cancelled"
 
 
 class Confirmation(StrEnum):
     PAID = "paid"
     REFUND_REQUIRED = "refund_required"
+
+
+class CancelOutcome(StrEnum):
+    CANCELLED = "cancelled"
+    TOO_LATE = "too_late"
+    NOT_CANCELLABLE = "not_cancellable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,12 +46,17 @@ class Booking:
     paid_payment_id: str | None = None
     paid_at: datetime | None = None
     valid_until: datetime | None = None
+    # set when a paid booking is cancelled: the payment that must be refunded
+    refund_payment_id: str | None = None
+    cancelled_at: datetime | None = None
+    film_id: int = 1
 
     @classmethod
-    def hold(cls, seat_id: int, now: datetime, seconds: int) -> "Booking":
+    def hold(cls, seat_id: int, now: datetime, seconds: int, film_id: int = 1) -> "Booking":
         return cls(
             id=uuid4(),
             seat_id=seat_id,
+            film_id=film_id,
             status=BookingStatus.HELD,
             created_at=now,
             expires_at=now + timedelta(seconds=seconds),
@@ -76,6 +88,37 @@ class Booking:
             valid_until=now + timedelta(seconds=ticket_seconds) if ticket_seconds else None,
         )
         return paid, Confirmation.PAID
+
+    def cancel(self, now: datetime, window_seconds: int | None) -> tuple["Booking", CancelOutcome]:
+        """Cancel by the buyer or an admin. A held booking frees its seat at once. A paid one is
+        cancelled only within `window_seconds` after payment (None = no limit) and keeps the
+        payment id, so payment-service can refund it. Repeating a cancel returns the same result."""
+        current = self.expire(now)
+        if current.status == BookingStatus.CANCELLED or (
+            current.status == BookingStatus.REFUNDED and current.refund_payment_id is not None
+        ):
+            return current, CancelOutcome.CANCELLED
+        if current.status == BookingStatus.HELD:
+            cancelled = replace(
+                current, status=BookingStatus.CANCELLED, is_active=False, cancelled_at=now
+            )
+            return cancelled, CancelOutcome.CANCELLED
+        if current.status == BookingStatus.PAID and current.paid_at is not None:
+            if window_seconds is not None and now - current.paid_at > timedelta(
+                seconds=window_seconds
+            ):
+                return current, CancelOutcome.TOO_LATE
+            cancelled = replace(
+                current,
+                status=BookingStatus.CANCELLED,
+                is_active=False,
+                refund_payment_id=current.paid_payment_id,
+                paid_payment_id=None,
+                valid_until=None,
+                cancelled_at=now,
+            )
+            return cancelled, CancelOutcome.CANCELLED
+        return current, CancelOutcome.NOT_CANCELLABLE
 
     def mark_refunded(self) -> "Booking":
         if self.status == BookingStatus.PAID:

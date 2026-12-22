@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -7,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 
 from app import __version__
+from app.cancel import retry_forever
 from app.config import Settings
 from app.db import ADMIN, User, init_schema, make_engine, make_sessionmaker
 from app.deps import Services
@@ -56,9 +58,13 @@ def create_app(
         await init_schema(engine)
         await ensure_admin(svc)
         app.state.svc = svc
+        stop = asyncio.Event()
+        retry = asyncio.create_task(retry_forever(svc, stop))
         try:
             yield
         finally:
+            stop.set()
+            await retry
             for c in svc.clients:
                 await c.aclose()
             await engine.dispose()

@@ -16,7 +16,7 @@ env_get() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 
 say "1. Проверка .env"
 [ -f .env ] || fail "нет .env. Сделайте: cp .env.example .env && chmod 600 .env, затем заполните значения (docs/DEPLOY.md)."
 chmod 600 .env
-for key in TEAM_TOKEN PAYMENT_URL POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD AUTH_DB_PASSWORD AUTH_SECRET ADMIN_PASSWORD; do
+for key in TEAM_TOKEN PAYMENT_URL POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD AUTH_DB_PASSWORD AUTH_SECRET; do
     value=$(env_get "$key")
     [ -n "$value" ] || fail "$key пустой в .env"
     case "$value" in dev-only-*|change-me) fail "$key в .env — тестовое значение из примера, замените его" ;; esac

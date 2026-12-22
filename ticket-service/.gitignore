@@ -17,3 +17,6 @@ htmlcov/
 node_modules/
 *.log
 *.zip
+
+# local notes with passwords, never committed
+*.local.md

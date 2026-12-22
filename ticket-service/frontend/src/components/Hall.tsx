@@ -1,124 +1,85 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Eye } from "lucide-react";
+import { ANDROID_APP, PRICE, type Film } from "../cinema";
 import type { Seat } from "../api";
+import { Reservation } from "./Reservation";
+import { Legend, SeatMap, type SeatMark } from "./SeatMap";
+import { SeatPreview } from "./SeatPreview";
+import { Showtime } from "./Showtime";
 
-export type SeatMark = "mine-held" | "mine-paid";
+export type { SeatMark } from "./SeatMap";
 
 interface Props {
-  seats: Seat[];
+  film: Film;
+  seats: Seat[] | null;
   marks: Map<number, SeatMark>;
-  pending: number | null; // seat being booked right now
-  onPick: (seatId: number) => void;
+  pending: number | null;
+  onPick: (id: number) => void;
+  selected: number | null;
+  onSelect: (id: number | null) => void;
+  offline: boolean;
+  loggedIn: boolean;
 }
 
-const LABEL: Record<string, string> = {
-  free: "свободно",
-  held: "занято",
-  sold: "продано",
-  "mine-held": "ваша бронь",
-  "mine-paid": "ваш билет",
-};
+export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, offline, loggedIn }: Props) {
+  const [preview, setPreview] = useState(false);
+  const [lost, setLost] = useState(false);
+  const resume = useRef(selected !== null);
+  const locked = pending !== null;
+  const available = seats?.filter(seat => seat.status === "free").length;
+  const canPreview = seats && seats.length > 0 && seats.length <= 150 && !locked;
+  const choice = seats?.find(seat => seat.id === selected && seat.status === "free")?.id ?? null;
 
-const MAX_DRAWN = 600; // above this the map is unreadable: offer a seat number field instead
+  useEffect(() => {
+    if (!resume.current || !seats) return;
+    resume.current = false;
+    document.getElementById("choose-seat")?.scrollIntoView();
+  }, [seats]);
 
-function columnsFor(n: number): number {
-  if (n <= 12) return n;
-  if (n <= 100) return 10;
-  return Math.min(24, Math.ceil(Math.sqrt(n * 1.8)));
-}
+  useEffect(() => {
+    if (seats && selected && !choice && !locked) {
+      onSelect(null);
+      setLost(true);
+    }
+  }, [seats, selected, choice, locked, onSelect]);
 
-export function Hall({ seats, marks, pending, onPick }: Props) {
-  if (seats.length === 0) {
-    return <p className="hall-empty">В зале пока нет мест. Сбросьте зал в админке.</p>;
+  function select(id: number | null) {
+    setLost(false);
+    onSelect(id);
   }
-  if (seats.length > MAX_DRAWN) {
-    return <SeatNumberForm seats={seats} pending={pending} onPick={onPick} />;
+
+  function choose(id: number) {
+    if (marks.has(id)) onPick(id);
+    else select(id === selected ? null : id);
   }
 
-  const cols = columnsFor(seats.length);
-  const rows: Seat[][] = [];
-  for (let i = 0; i < seats.length; i += cols) rows.push(seats.slice(i, i + cols));
-  const aisle = cols >= 8 ? Math.floor(cols / 2) : -1;
+  const openView = canPreview ? () => setPreview(true) : null;
 
   return (
-    <div className="hall" style={{ "--cols": cols } as CSSProperties}>
-      <svg className="screen" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="screen-glow" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="var(--screen)" stopOpacity="0.55" />
-            <stop offset="1" stopColor="var(--screen)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path d="M10 8 Q200 -6 390 8 L370 40 Q200 26 30 40 Z" fill="url(#screen-glow)" />
-        <path d="M10 8 Q200 -6 390 8" fill="none" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" />
-      </svg>
-      <p className="screen-label">Экран</p>
-
-      <div className="rows" role="grid" aria-label="Схема зала">
-        {rows.map((row, r) => (
-          <div className="row" role="row" key={r}>
-            {row.map((seat, c) => {
-              const mark = marks.get(seat.id);
-              const state = mark ?? seat.status;
-              const center = (cols - 1) / 2;
-              // Rows bend into an arc facing the screen; front rows bend more.
-              const lift = ((c - center) / center) ** 2 * (14 - Math.min(r, 6) * 1.5);
-              const disabled = state !== "free" && state !== "mine-held";
-              return (
-                <button
-                  key={seat.id}
-                  type="button"
-                  role="gridcell"
-                  className={`seat seat--${state}${seat.id >= 100 ? " seat--long" : ""}${c === aisle ? " seat--aisle" : ""}${pending === seat.id ? " seat--pending" : ""}`}
-                  style={{ transform: `translateY(${(-lift).toFixed(1)}px)` }}
-                  disabled={disabled || pending !== null}
-                  aria-label={`Место ${seat.id}, ${LABEL[state]}`}
-                  onClick={() => onPick(seat.id)}
-                >
-                  {seat.id}
-                </button>
-              );
-            })}
+    <>
+      <Showtime film={film} openPreview={openView} />
+      <section className="cinema-width choose-seat" id="choose-seat" aria-labelledby="seat-heading">
+        <div className="plan">
+          <div className="plan-head">
+            <div className="map-title">
+              <h2 id="seat-heading">Выбор места</h2>
+              {choice && openView
+                ? <button className="seat-view" type="button" onClick={openView}><Eye size={17} />Вид с места</button>
+                : <span>{PRICE}</span>}
+            </div>
+            <Legend owned={marks.size > 0} />
           </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SeatNumberForm({ seats, pending, onPick }: Omit<Props, "marks">) {
-  const free = seats.filter((s) => s.status === "free").length;
-  return (
-    <form
-      className="seat-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const n = Number(new FormData(e.currentTarget).get("seat"));
-        if (Number.isInteger(n) && n > 0) onPick(n);
-      }}
-    >
-      <p>
-        В зале {seats.length.toLocaleString("ru-RU")} мест, свободно {free.toLocaleString("ru-RU")}. Схема для такого
-        зала не помещается на экран, поэтому введите номер места.
-      </p>
-      <label>
-        Номер места
-        <input name="seat" type="number" min={1} max={seats.length} required inputMode="numeric" />
-      </label>
-      <button type="submit" className="btn btn--primary" disabled={pending !== null}>
-        Забронировать
-      </button>
-    </form>
-  );
-}
-
-export function Legend() {
-  return (
-    <ul className="legend" aria-label="Обозначения">
-      <li><span className="swatch seat--free" />Свободно</li>
-      <li><span className="swatch seat--mine-held" />Ваша бронь</li>
-      <li><span className="swatch seat--held" />Занято</li>
-      <li><span className="swatch seat--mine-paid" />Ваш билет</li>
-      <li><span className="swatch seat--sold" />Продано</li>
-    </ul>
+          {offline && <p className="map-alert" role="alert">{ANDROID_APP ? "Нет связи с залом. Подключите телефон к той же сети Wi-Fi, что и Mac. Пробуем снова…" : "Потеряна связь с залом. Обновляем данные…"}</p>}
+          {lost && <p className="map-alert" role="status">Это кресло уже заняли. Выберите другое.</p>}
+          {available === 0 && !!seats?.length && <p className="map-alert" role="status">Свободных мест на этот сеанс нет.</p>}
+          {seats ? <SeatMap seats={seats} marks={marks} selected={choice} locked={locked} choose={choose} />
+            : !offline && <p className="map-message" role="status">Загружаем схему зала…</p>}
+          {!!seats?.length && <p className="map-total">Свободно {available} из {seats.length}</p>}
+        </div>
+        <Reservation film={film} openView={openView} selected={choice} pending={locked} offline={offline} loggedIn={loggedIn}
+          clear={() => select(null)} reserve={() => { if (choice) onPick(choice); }} />
+      </section>
+      {preview && canPreview && <SeatPreview hall={film.hall} poster={film.poster} seats={seats} selected={choice} onClose={() => setPreview(false)} onSelect={select} />}
+    </>
   );
 }

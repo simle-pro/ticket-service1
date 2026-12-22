@@ -1,0 +1,46 @@
+{
+    admin off
+    default_sni {$PARTER_HOST}
+    auto_https off
+    servers {
+        protocols h1 h2
+    }
+}
+
+https://{$PARTER_HOST}:8443 {
+    tls /tls/server.crt /tls/server.key
+    @unpaired not header Cookie *parter_device={$PARTER_DEVICE}*
+    @seats {
+        method GET
+        path /seats
+    }
+    @account {
+        method POST
+        path /api/auth/login /api/auth/register /api/auth/password /api/bookings
+    }
+    @profile {
+        method GET
+        path /api/auth/me /api/me/bookings
+    }
+    @booking {
+        method GET
+        path_regexp ^/api/bookings/[a-fA-F0-9-]{36}$
+    }
+    @actions {
+        method POST
+        path_regexp ^/api/bookings/[a-fA-F0-9-]{36}/(cancel|pay)$
+    }
+    route {
+        respond @unpaired 403
+        request_header -Cookie
+        request_body {
+            max_size 32KB
+        }
+        reverse_proxy @seats proxy:80
+        reverse_proxy @account proxy:80
+        reverse_proxy @profile proxy:80
+        reverse_proxy @booking proxy:80
+        reverse_proxy @actions proxy:80
+        respond 404
+    }
+}

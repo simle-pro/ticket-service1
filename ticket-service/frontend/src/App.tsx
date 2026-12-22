@@ -1,24 +1,35 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Seat } from "./api";
-import { AdminPage } from "./components/AdminPage";
-import { BookingPanel } from "./components/BookingPanel";
-import { Hall, Legend, type SeatMark } from "./components/Hall";
-import { MyBookings } from "./components/MyBookings";
-import { useHashRoute, usePoll } from "./hooks";
-import { payError, reserveError, seatsWord } from "./messages";
-import { bookings, useBookings } from "./store";
+import { auth, me, ownCancels, useSession, type MyBooking } from "./auth";
+import { ANDROID_APP, getFilm, seatLabel, type Film } from "./cinema";
+import { AdminPage } from "./components/admin/AdminPage";
+import { AuthPage } from "./components/AuthPage";
+import { Catalog } from "./components/Catalog";
+import { CheckoutPage } from "./components/CheckoutPage";
+import { Hall, type SeatMark } from "./components/Hall";
+import { Header } from "./components/Header";
+import { MyBookingsPage } from "./components/MyBookingsPage";
+import { ProfilePage } from "./components/ProfilePage";
+import { usePoll } from "./hooks";
+import { reserveError } from "./messages";
+import { filmHref, go, loginHref, useRoute } from "./route";
 
 export function App() {
-  const route = useHashRoute();
-  const saved = useBookings();
-  const [seats, setSeats] = useState<Seat[] | null>(null);
-  const [seatsDown, setSeatsDown] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(() => bookings.all().find((b) => b.status === "held")?.id ?? null);
-  const [pendingSeat, setPendingSeat] = useState<number | null>(null);
-  const [payBusy, setPayBusy] = useState(false);
-  const [panelError, setPanelError] = useState<string | null>(null);
+  const route = useRoute();
+  const session = useSession();
+  const user = session?.user ?? null;
+  const isAdmin = !ANDROID_APP && user?.role === "admin";
+
+  const film = route.page === "hall" ? getFilm(Number(route.param)) : null;
+  const [mine, setMine] = useState<MyBooking[]>([]);
+  const [mineLoaded, setMineLoaded] = useState(false);
+  const [cancelWindow, setCancelWindow] = useState(1200);
+  const [choice, setChoice] = useState<{ filmId: number; seat: number | null } | null>(null);
+  const selected = film && choice?.filmId === film.id ? choice.seat : route.seat ?? null;
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const previous = useRef(new Map<string, string>());
+  const mineRequest = useRef(0);
 
   const say = useCallback((text: string) => {
     setToast(text);
@@ -26,169 +37,101 @@ export function App() {
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   }, []);
 
-  const loadSeats = useCallback(async () => {
+  useEffect(() => setChoice(null), [route.page, route.param, route.seat]);
+
+  useEffect(() => {
+    if (!user && (route.page === "my" || route.page === "profile" || route.page === "admin" || route.page === "checkout")) {
+      go(loginHref(window.location.hash || "#/"));
+    } else if (user && !isAdmin && route.page === "admin") {
+      go("#/");
+    } else if (user && (route.page === "login" || route.page === "register")) {
+      go(route.next && route.next.startsWith("#/") ? route.next : "#/");
+    }
+  }, [user, isAdmin, route.page, route.next]);
+
+  usePoll(() => auth.refresh(), 30_000, !!user);
+
+  const loadMine = useCallback(async () => {
+    const token = auth.get()?.token;
+    if (!token) return;
+    const request = ++mineRequest.current;
     try {
-      setSeats(await api.seats());
-      setSeatsDown(false);
-    } catch {
-      setSeatsDown(true);
-    }
-  }, []);
-
-  usePoll(loadSeats, 2000, route === "#/");
-
-  // Refresh every booking that can still change. Faster while a payment is being confirmed.
-  const open = saved.filter((b) => b.status === "held" && !b.missing).slice(0, 20);
-  const paying = open.some((b) => b.paymentStartedAt !== undefined);
-  usePoll(
-    async () => {
-      await Promise.all(
-        bookings
-          .all()
-          .filter((b) => b.status === "held" && !b.missing)
-          .slice(0, 20)
-          .map(async (b) => {
-            try {
-              const fresh = await api.booking(b.id);
-              bookings.update(b.id, { status: fresh.status, expires_at: fresh.expires_at });
-            } catch (err) {
-              if (err instanceof ApiError && err.status === 404) bookings.update(b.id, { missing: true });
-            }
-          }),
-      );
-    },
-    paying ? 1000 : 2500,
-    open.length > 0,
-  );
-
-  const marks = useMemo(() => {
-    const m = new Map<number, SeatMark>();
-    for (const b of saved) {
-      if (b.missing) continue;
-      if (b.status === "held") m.set(b.seat_id, "mine-held");
-      else if (b.status === "paid" && !m.has(b.seat_id)) m.set(b.seat_id, "mine-paid");
-    }
-    // a seat of ours that the hall no longer shows as taken is not ours any more
-    if (seats) {
-      const status = new Map(seats.map((s) => [s.id, s.status]));
-      for (const [id, mark] of m) {
-        const now = status.get(id);
-        if (now === undefined || (mark === "mine-held" && now !== "held") || (mark === "mine-paid" && now !== "sold")) m.delete(id);
+      const { bookings: list, cancel_window_seconds } = await me.bookings();
+      if (request !== mineRequest.current || token !== auth.get()?.token) return;
+      setCancelWindow(cancel_window_seconds);
+      for (const b of list) {
+        const was = previous.current.get(b.id);
+        if (was === b.status || !was) continue;
+        const location = `«${getFilm(b.film_id).title}» · ${seatLabel(b.seat_id)}`;
+        if (was === "held" && b.status === "paid") say(`Билет оплачен. ${location}.`);
+        if (was === "held" && b.status === "expired") say(`Время брони вышло. ${location}.`);
+        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(`Оплата пришла после окончания брони (${location}). Деньги возвращены.`);
+        if ((was === "held" || was === "paid") && b.status !== was && (b.status === "cancelled" || b.status === "refunded") && !ownCancels.has(b.id))
+          say(`Администратор отменил бронь (${location}).${was === "paid" ? " Деньги возвращаются." : ""}`);
       }
-    }
-    return m;
-  }, [saved, seats]);
-
-  async function pick(seatId: number) {
-    const mine = saved.find((b) => b.seat_id === seatId && b.status === "held" && !b.missing);
-    if (mine) {
-      setSelectedId(mine.id);
-      setPanelError(null);
-      return;
-    }
-    setPendingSeat(seatId);
-    try {
-      const b = await api.reserve(seatId);
-      bookings.add(b);
-      setSelectedId(b.id);
-      setPanelError(null);
+      previous.current = new Map(list.map((b) => [b.id, b.status]));
+      setMine(list);
+      setMineLoaded(true);
     } catch (err) {
-      say(reserveError(err, seatId));
-    } finally {
-      setPendingSeat(null);
-      void loadSeats();
+      if (request === mineRequest.current && token === auth.get()?.token && err instanceof ApiError && err.status === 401) setMine([]);
     }
-  }
+  }, [say]);
 
-  async function pay() {
-    const b = bookings.get(selectedId);
-    if (!b) return;
-    setPayBusy(true);
-    setPanelError(null);
-    try {
-      const fresh = await api.pay(b.id);
-      bookings.update(b.id, { status: fresh.status, expires_at: fresh.expires_at, paymentStartedAt: b.paymentStartedAt ?? Date.now() });
-    } catch (err) {
-      setPanelError(payError(err));
-      if (err instanceof ApiError && err.status === 404) bookings.update(b.id, { missing: true });
-      try {
-        const fresh = await api.booking(b.id);
-        bookings.update(b.id, { status: fresh.status, expires_at: fresh.expires_at });
-        if (fresh.status !== "held") setPanelError(null); // the panel itself explains paid / expired
-      } catch {
-        // keep the message above
-      }
-    } finally {
-      setPayBusy(false);
+  useEffect(() => {
+    mineRequest.current++;
+    setMine([]);
+    setMineLoaded(false);
+    previous.current = new Map();
+    if (session?.token) setToast(null);
+    else {
+      const reason = auth.takeReason();
+      if (reason) say(reason);
     }
-  }
+  }, [session?.token, say]);
 
-  const selected = saved.find((b) => b.id === selectedId);
-  const free = seats?.filter((s) => s.status === "free").length ?? 0;
-  const heldNow = open.length;
+  const held = mine.filter((b) => b.status === "held");
+  usePoll(loadMine, held.length > 0 ? 2000 : 5000, !!user);
+
+  const pageClass = route.page === "catalog" ? "catalog-page" : film ? "cinema-page" : "secondary-page";
 
   return (
     <>
-      <header className="top">
-        <a className="brand" href="#/">Партер</a>
-        <nav aria-label="Разделы">
-          <a href="#/" aria-current={route === "#/" ? "page" : undefined}>Зал</a>
-          <a href="#/my" aria-current={route === "#/my" ? "page" : undefined}>
-            Мои брони{heldNow > 0 && <span className="count" aria-label={`${heldNow} ждут оплаты`}>{heldNow}</span>}
-          </a>
-          <a href="#/admin" aria-current={route === "#/admin" ? "page" : undefined}>Админка</a>
-        </nav>
-      </header>
-
-      <main>
-        {route === "#/my" ? (
-          <MyBookings
-            items={saved}
-            onOpen={(id) => {
-              setSelectedId(id);
-              setPanelError(null);
-              window.location.hash = "#/";
-            }}
+      <Header route={route} username={user?.username ?? null} isAdmin={isAdmin} held={held} selected={selected} />
+      <main className={pageClass}>
+        {route.page === "login" || route.page === "register" ? (
+          <AuthPage key={route.page} mode={route.page} next={route.next} />
+        ) : route.page === "checkout" && user && route.param ? (
+          <CheckoutPage
+            key={route.param}
+            id={route.param}
+            info={mine.find((b) => b.id === route.param)}
+            windowSeconds={cancelWindow}
+            isAdmin={isAdmin}
+            onChanged={loadMine}
+            say={say}
           />
-        ) : route === "#/admin" ? (
+        ) : route.page === "my" && user ? (
+          <MyBookingsPage items={mine} loaded={mineLoaded} windowSeconds={cancelWindow} isAdmin={isAdmin} onChanged={loadMine} say={say} />
+        ) : route.page === "profile" && user ? (
+          <ProfilePage user={user} items={mine} loaded={mineLoaded} />
+        ) : route.page === "admin" && isAdmin ? (
           <AdminPage
-            onReset={() => {
-              bookings.clear();
-              setSelectedId(null);
-              setSeats(null);
-            }}
+            tab={route.param}
+            myId={user.id}
+            onReset={loadMine}
           />
-        ) : (
-          <div className="hall-page">
-            <section className="stage" aria-labelledby="hall-title">
-              <div className="stage-head">
-                <h1 id="hall-title">Выберите место</h1>
-                {seats && (
-                  <p className="summary">
-                    Свободно <strong>{free}</strong> из {seats.length} {seatsWord(seats.length)}
-                  </p>
-                )}
-              </div>
-              {seatsDown && (
-                <p className="banner" role="status">
-                  Нет связи с сервером. Схема может быть устаревшей, пробуем снова каждые 2 секунды.
-                </p>
-              )}
-              {seats ? <Hall seats={seats} marks={marks} pending={pendingSeat} onPick={pick} /> : !seatsDown && <p className="hall-empty">Загружаем схему зала…</p>}
-              {seats && seats.length > 0 && <Legend />}
-            </section>
-            <BookingPanel
-              booking={selected}
-              busy={payBusy}
-              error={panelError}
-              onPay={pay}
-              onClose={() => {
-                setSelectedId(null);
-                setPanelError(null);
-              }}
-            />
-          </div>
-        )}
+        ) : film ? (
+          <FilmHall
+            key={film.id}
+            film={film}
+            mine={mine}
+            loggedIn={!!user}
+            selected={selected}
+            onSelect={seat => setChoice({ filmId: film.id, seat })}
+            onChanged={loadMine}
+            say={say}
+          />
+        ) : route.page === "catalog" ? <Catalog /> : null}
       </main>
 
       <div className="toast-region" aria-live="assertive">
@@ -200,5 +143,89 @@ export function App() {
         )}
       </div>
     </>
+  );
+}
+
+interface FilmHallProps {
+  film: Film;
+  mine: MyBooking[];
+  loggedIn: boolean;
+  selected: number | null;
+  onSelect: (seat: number | null) => void;
+  onChanged: () => void;
+  say: (text: string) => void;
+}
+
+function FilmHall({ film, mine, loggedIn, selected, onSelect, onChanged, say }: FilmHallProps) {
+  const [seats, setSeats] = useState<Seat[] | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [pending, setPending] = useState<number | null>(null);
+  const requestNumber = useRef(0);
+  const active = useRef(true);
+
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      requestNumber.current++;
+    };
+  }, []);
+
+  async function loadSeats() {
+    const request = ++requestNumber.current;
+    try {
+      const data = await api.seats(film.id);
+      if (request !== requestNumber.current) return;
+      setSeats(data);
+      setOffline(false);
+    } catch {
+      if (request === requestNumber.current) setOffline(true);
+    }
+  }
+  usePoll(loadSeats, 2000);
+
+  const marks = useMemo(() => {
+    const status = new Map(seats?.map(seat => [seat.id, seat.status]));
+    const result = new Map<number, SeatMark>();
+    for (const booking of mine) {
+      if ((booking.film_id ?? 1) !== film.id) continue;
+      const state = status.get(booking.seat_id);
+      if (booking.status === "held" && state === "held") result.set(booking.seat_id, "mine-held");
+      if (booking.status === "paid" && state === "sold") result.set(booking.seat_id, "mine-paid");
+    }
+    return result;
+  }, [mine, seats, film.id]);
+
+  async function pick(seatId: number) {
+    if (!loggedIn) {
+      go(loginHref(filmHref(film.id, seatId)));
+      return;
+    }
+    if (marks.has(seatId)) {
+      const own = mine.find(b => (b.film_id ?? 1) === film.id && b.seat_id === seatId && b.status === "held");
+      go(own ? `#/checkout/${own.id}` : "#/my");
+      return;
+    }
+    const token = auth.get()?.token;
+    if (pending !== null || !token) return;
+    setPending(seatId);
+    try {
+      const booking = await me.reserve(seatId, film.id);
+      if (token !== auth.get()?.token) return;
+      onChanged();
+      if (active.current) go(`#/checkout/${booking.id}`);
+    } catch (err) {
+      if (active.current && token === auth.get()?.token) {
+        say(`«${film.title}». ${reserveError(err, seatId)}`);
+        void loadSeats();
+      }
+    } finally {
+      if (active.current) setPending(null);
+    }
+  }
+
+  return (
+    <Hall film={film} seats={seats} marks={marks} pending={pending} onPick={pick} offline={offline}
+      selected={selected} onSelect={onSelect} loggedIn={loggedIn} />
   );
 }

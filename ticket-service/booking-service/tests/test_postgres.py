@@ -288,7 +288,10 @@ async def test_real_clock_and_background_expiry_without_api_reads(hall):
             await asyncio.sleep(0.1)
     states = await hall.pool.fetch("SELECT status FROM bookings ORDER BY seat_id")
     assert [row["status"] for row in states] == ["expired", "paid"]
-    assert await hall.pool.fetchval("SELECT count(*) FROM seats WHERE status='free'") == 2
+    free = await hall.pool.fetch(
+        "SELECT count(*) AS n FROM seats WHERE status='free' GROUP BY film_id"
+    )
+    assert [row["n"] for row in free] == [2, 2, 2, 2]
 
 
 async def test_confirmation_cannot_use_stale_time_after_lock_wait(hall):
@@ -324,7 +327,90 @@ async def test_internal_booking_list(hall):
         "paid_payment_id",
         "paid_at",
         "valid_until",
+        "refund_payment_id",
+        "cancelled_at",
     }
     limited = await client.get("/internal/bookings?limit=1", headers=TOKEN)
     assert len(limited.json()) == 1
     assert (await client.get("/internal/bookings?limit=0", headers=TOKEN)).status_code == 422
+
+
+async def test_cancel_held_and_paid(hall):
+    client = hall.client
+    path = "/internal/bookings/{}/cancel"
+    held = await hall.reserve(1)
+    assert (await client.post(path.format(held["id"]), json={})).status_code == 401
+    r = await client.post(path.format(held["id"]), json={"window_seconds": 1200}, headers=TOKEN)
+    assert r.status_code == 200
+    assert r.json() == {"result": "cancelled", "status": "cancelled", "payment_id": None}
+    assert await hall.seat(1) == "free" and await hall.status(held["id"]) == "cancelled"
+    assert await hall.confirm(held["id"], "late") == "refund_required"
+    again = await hall.reserve(1)  # the seat can be sold again
+
+    paid = await hall.reserve(2)
+    assert await hall.confirm(paid["id"], "pay-2") == "paid"
+    await hall.pool.execute(
+        "UPDATE bookings SET paid_at = now() - interval '21 minutes' WHERE id = $1",
+        UUID(paid["id"]),
+    )
+    late = await client.post(path.format(paid["id"]), json={"window_seconds": 1200}, headers=TOKEN)
+    assert late.status_code == 409 and late.json()["reason"] == "too_late"
+    assert await hall.seat(2) == "sold"
+    r = await client.post(path.format(paid["id"]), json={"window_seconds": None}, headers=TOKEN)
+    assert r.json() == {"result": "cancelled", "status": "cancelled", "payment_id": "pay-2"}
+    assert await hall.seat(2) == "free"
+    details = await client.get(f"/internal/bookings/{paid['id']}/details", headers=TOKEN)
+    assert details.json()["refund_payment_id"] == "pay-2" and details.json()["paid_at"]
+    await hall.refund(paid["id"], "pay-2")
+    assert await hall.status(paid["id"]) == "refunded"
+    repeat = await client.post(path.format(paid["id"]), json={}, headers=TOKEN)
+    assert repeat.json()["payment_id"] == "pay-2"
+
+    await hall.expire_hold(again["id"])
+    gone = await client.post(path.format(again["id"]), json={}, headers=TOKEN)
+    assert gone.status_code == 409 and gone.json()["reason"] == "not_cancellable"
+    missing = await client.post(path.format(uuid4()), json={}, headers=TOKEN)
+    assert missing.status_code == 404
+
+
+async def test_competing_reservations_are_independent_per_film(hall):
+    async def reserve(film_id):
+        return await hall.client.post("/bookings", json={"seat_id": 2, "film_id": film_id})
+
+    films = [1, 2, 3, 4] * 5
+    responses = await asyncio.gather(*(reserve(film_id) for film_id in films))
+    winners = {}
+    for film_id, response in zip(films, responses, strict=True):
+        if response.status_code == 409:
+            continue
+        assert response.status_code == 201
+        assert film_id not in winners
+        booking = response.json()
+        assert booking.get("film_id", 1) == film_id
+        assert booking["seat_id"] == 2
+        winners[film_id] = booking["id"]
+    assert len(set(winners.values())) == 4
+    assert await hall.confirm(winners[2], "film-2") == "paid"
+    response = await hall.client.post(
+        f"/internal/bookings/{winners[3]}/cancel", json={}, headers=TOKEN
+    )
+    assert response.json()["result"] == "cancelled"
+    await hall.expire_hold(winners[4])
+    for film_id, expected in enumerate(["held", "sold", "free", "free"], start=1):
+        response = await hall.client.get("/seats", params={"film_id": film_id})
+        places = response.json()
+        assert len(places) == 3
+        assert places[1] == {"id": 2, "status": expected}
+    assert await hall.seat(2) == "held"
+    assert (await reserve(2)).status_code == 409
+    assert (await reserve(3)).status_code == 201
+    assert (await reserve(4)).status_code == 201
+
+
+async def test_invalid_film_never_falls_back_to_first_film(hall):
+    for value in [0, 5, -1, "oops", None, True]:
+        response = await hall.client.post("/bookings", json={"film_id": value, "seat_id": 1})
+        assert response.status_code == 422
+    for value in ["0", "5", "not-a-film"]:
+        assert (await hall.client.get("/seats", params={"film_id": value})).status_code == 422
+    assert await hall.seat(1) == "free"

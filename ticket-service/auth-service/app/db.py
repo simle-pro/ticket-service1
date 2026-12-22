@@ -46,7 +46,24 @@ class UserBooking(Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     seat_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    film_id: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (CheckConstraint("film_id BETWEEN 1 AND 4", name="ck_user_booking_film"),)
+
+
+class CancelJob(Base):
+    """A cancel that is not finished yet: the booking may already be cancelled, but the money
+    is not refunded (payment-service was down). Retried in the background until done."""
+
+    __tablename__ = "cancel_jobs"
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    # None: no time limit (admin)
+    window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 def make_engine(url: str, pool_size: int = 10, max_overflow: int = 10) -> AsyncEngine:
@@ -68,3 +85,7 @@ async def init_schema(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(text("SELECT pg_advisory_xact_lock(71002)"))
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text(
+            "ALTER TABLE user_bookings ADD COLUMN IF NOT EXISTS film_id integer NOT NULL "
+            "DEFAULT 1 CONSTRAINT ck_user_booking_film CHECK (film_id BETWEEN 1 AND 4)"
+        ))

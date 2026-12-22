@@ -2,6 +2,7 @@
 
 POST /internal/reset    — clear payment_db (called by booking-service /test/reset)
 GET  /internal/payments — newest payments for the admin page (called by auth-service)
+POST /internal/bookings/{id}/refund — refund the payment of a booking cancelled by the buyer
 """
 
 import logging
@@ -13,7 +14,9 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db import set_lock_timeout
-from app.models import Payment
+from app.gateway import SUCCEEDED as GW_SUCCEEDED
+from app.models import REFUNDED, SUCCEEDED, Payment
+from app.processing import advance
 from app.security import token_ok
 from app.services import Services
 
@@ -78,3 +81,36 @@ async def list_payments(
             ]
         },
     )
+
+
+@router.post("/bookings/{booking_id}/refund")
+async def refund_cancelled(booking_id: str, request: Request) -> JSONResponse:
+    """booking-service has already cancelled the paid booking and gave us its payment id.
+    The counted payment becomes 'needs refund'; the usual refund steps (gateway refund, then
+    mark-refunded) run now and, if anything is down, by the reconciler later. Idempotent."""
+    svc: Services = request.app.state.svc
+    if not token_ok(svc.settings.team_token, request.headers.get("x-team-token")):
+        return JSONResponse(status_code=401, content={"detail": "invalid token"})
+    try:
+        body = await request.json()
+        bid = uuid.UUID(booking_id)
+        pid = uuid.UUID(str(body.get("payment_id")))
+    except (ValueError, AttributeError):
+        return JSONResponse(status_code=404, content={"detail": "payment not found"})
+    try:
+        async with svc.sm() as s, s.begin():
+            await set_lock_timeout(s, svc.settings.lock_timeout_ms)
+            p = await s.get(Payment, pid, with_for_update=True, populate_existing=True)
+            if p is None or p.booking_id != bid:
+                return JSONResponse(status_code=404, content={"detail": "payment not found"})
+            if p.status == SUCCEEDED and p.counted:
+                p.counted, p.needs_refund = False, True
+            elif not (p.status == SUCCEEDED and p.needs_refund) and p.status != REFUNDED:
+                return JSONResponse(status_code=409, content={"detail": f"payment is {p.status}"})
+    except DBAPIError:
+        return JSONResponse(status_code=503, content={"detail": "database busy, retry"})
+    result = await advance(svc, pid, GW_SUCCEEDED)  # best effort now; the reconciler finishes it
+    async with svc.sm() as s:
+        p = await s.get(Payment, pid)
+    state = "refunded" if p is not None and p.status == REFUNDED else "refunding"
+    return JSONResponse(status_code=200, content={"result": state, "step": result})
