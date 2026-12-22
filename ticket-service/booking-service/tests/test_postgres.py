@@ -302,3 +302,29 @@ async def test_confirmation_cannot_use_stale_time_after_lock_wait(hall):
             assert not pending.done()
     assert await pending == "refund_required"
     assert await hall.seat() == "free"
+
+
+async def test_internal_booking_list(hall):
+    client = hall.client
+    assert (await client.get("/internal/bookings")).status_code == 401
+    first = await hall.reserve(1)
+    second = await hall.reserve(2)
+    await hall.expire_hold(first["id"])
+    response = await client.get("/internal/bookings", headers=TOKEN)
+    assert response.status_code == 200
+    items = response.json()
+    assert [item["id"] for item in items] == [second["id"], first["id"]]
+    assert [item["status"] for item in items] == ["held", "expired"]
+    assert set(items[0]) == {
+        "id",
+        "seat_id",
+        "status",
+        "expires_at",
+        "created_at",
+        "paid_payment_id",
+        "paid_at",
+        "valid_until",
+    }
+    limited = await client.get("/internal/bookings?limit=1", headers=TOKEN)
+    assert len(limited.json()) == 1
+    assert (await client.get("/internal/bookings?limit=0", headers=TOKEN)).status_code == 422

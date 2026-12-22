@@ -1,0 +1,24 @@
+# Mode "behind the server's nginx": nginx (and Cloudflare in front of it) terminate HTTPS,
+# Caddy only listens on HTTP inside the stack and routes by the Host header that nginx passes on.
+{
+	auto_https off
+}
+
+import /etc/caddy/routes.caddy
+
+http://student7.softclub.tj {
+	import primary
+}
+
+http://student8.softclub.tj {
+	route {
+		import guard
+		import payment
+		respond 404
+	}
+}
+
+# Any other Host (direct IP, typo) gets nothing.
+:80 {
+	respond 404
+}

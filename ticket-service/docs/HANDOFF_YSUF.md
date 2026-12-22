@@ -111,3 +111,14 @@ booking-service уложись в `max_connections` (по умолчанию 100
 - Все изменения записывай в `docs/CHANGELOG.md` (формат из раздела 3 ТЗ) в том же коммите, что и код.
 - Если нужно изменить контракт 4.3 — сначала договариваемся, потом правим `docs/API.md`.
 - Мои файлы (`payment-service/`, `loadtest/locustfile_payment.py`) не меняй без меня; если нашёл баг — напиши.
+
+## 7. Фронтенд (добавлен после сдачи бэкенда)
+Фронт в `frontend/` (React + Vite, nginx в контейнере), описание в `docs/FRONTEND.md`. Я поменял два твоих файла:
+- `docker-compose.yml`: сервис `frontend` (`build: ./frontend`, `restart: unless-stopped`, сеть `api`, healthcheck в Dockerfile); `proxy` теперь ждёт `frontend: condition: service_healthy`.
+- `proxy/routes.caddy`, блок `primary`: перед финальным `respond 404` добавлено правило `GET|HEAD /`, `/favicon.svg`, `/assets/*` → `frontend:80`. Остальные правила не тронуты: API-пути идут туда же, куда раньше, `/internal/*`, `/health`, `/docs` по-прежнему 404. На `student8` фронта нет.
+
+Проверь у себя: `docker compose up --build`, затем открой `http://127.0.0.1:8080/`.
+
+## 8. Деплой на сервер с nginx
+`student7` и `student8` стоят за Cloudflare, а на сервере уже работает nginx: сейчас на домены отвечают старые Next.js и Django. Поэтому Caddy не может сам занять 80/443. Я добавил режим «за nginx», описан в `docs/DEPLOY.md`, раздел «Сервер, где уже работает nginx». На сервере достаточно заполнить `.env` и запустить `sh scripts/deploy-nginx.sh`. Твой `compose.prod.yml` я не трогал, он остаётся для сервера без nginx.
+

@@ -147,6 +147,12 @@ class PostgresRepository:
     async def release_due(self) -> None:
         await self.db.execute(_RELEASE_DUE)
 
+    async def list_bookings(self, limit: int) -> list[Booking]:
+        rows = await self.db.fetch(
+            "SELECT * FROM bookings ORDER BY created_at DESC, id LIMIT $1", limit
+        )
+        return [booking for row in rows if (booking := _booking(row)) is not None]
+
     async def reset(self, seats: int, hold_seconds: int) -> None:
         await self.db.execute("TRUNCATE bookings, seats")
         await self.db.execute(_INSERT_SEATS, seats)
