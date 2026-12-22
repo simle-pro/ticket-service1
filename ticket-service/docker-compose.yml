@@ -7,6 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Missing BOOKING_DB_PASSWORD}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Missing PAYMENT_DB_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Missing AUTH_DB_PASSWORD}
       TZ: UTC
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -69,6 +70,22 @@ services:
       LOCK_TIMEOUT_MS: ${LOCK_TIMEOUT_MS:-15000}
     networks: [data, api]
 
+  auth-service:
+    build: ./auth-service
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TEAM_TOKEN: ${TEAM_TOKEN:?Missing TEAM_TOKEN}
+      AUTH_DATABASE_URL: ${AUTH_DATABASE_URL:?Missing AUTH_DATABASE_URL}
+      AUTH_SECRET: ${AUTH_SECRET:?Missing AUTH_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Missing ADMIN_PASSWORD}
+      BOOKING_SERVICE_URL: ${BOOKING_SERVICE_URL:?Missing BOOKING_SERVICE_URL}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:?Missing PAYMENT_SERVICE_URL}
+    networks: [data, api]
+
   frontend:
     build: ./frontend
     restart: unless-stopped
@@ -83,6 +100,8 @@ services:
       payment-service:
         condition: service_healthy
       frontend:
+        condition: service_healthy
+      auth-service:
         condition: service_healthy
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:80"

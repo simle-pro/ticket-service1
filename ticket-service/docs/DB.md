@@ -112,3 +112,21 @@ creating ──(внешний POST /payments ок)──► processing ──we
 Индекс: `ix_outgoing_log_started_at (started_at)`.
 
 `POST /internal/reset` делает `TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY`.
+
+## auth_db (auth-service)
+Создаётся `db/init.sql` (роль `auth`). Таблицы auth-service создаёт сам при старте (`create_all` под advisory lock).
+
+| Таблица | Колонки |
+|---|---|
+| `users` | `id` uuid PK, `username`, `username_key` (lower, UNIQUE), `password_hash` (scrypt n=2^14, r=8, p=1, соль 16 байт), `role` (`buyer`/`admin`, CHECK), `blocked`, `created_at` |
+| `user_bookings` | `booking_id` uuid PK, `user_id` → users (CASCADE, индекс), `seat_id`, `created_at` — чья бронь; сама бронь хранится в booking_db |
+
+Если `postgres_data` создан до появления auth-service, `init.sql` больше не запускается. Тогда базу нужно создать вручную один раз:
+```sh
+docker compose exec -T db psql -U postgres -v pw="$AUTH_DB_PASSWORD" <<'SQL'
+CREATE ROLE auth LOGIN PASSWORD :'pw';
+CREATE DATABASE auth_db OWNER auth;
+REVOKE ALL ON DATABASE auth_db FROM PUBLIC;
+SQL
+```
+

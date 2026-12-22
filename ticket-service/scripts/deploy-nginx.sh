@@ -16,7 +16,7 @@ env_get() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 
 say "1. Проверка .env"
 [ -f .env ] || fail "нет .env. Сделайте: cp .env.example .env && chmod 600 .env, затем заполните значения (docs/DEPLOY.md)."
 chmod 600 .env
-for key in TEAM_TOKEN PAYMENT_URL POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD; do
+for key in TEAM_TOKEN PAYMENT_URL POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD AUTH_DB_PASSWORD AUTH_SECRET ADMIN_PASSWORD; do
     value=$(env_get "$key")
     [ -n "$value" ] || fail "$key пустой в .env"
     case "$value" in dev-only-*|change-me) fail "$key в .env — тестовое значение из примера, замените его" ;; esac
@@ -58,6 +58,8 @@ check "student7 /internal закрыт"  404 -H "Host: student7.softclub.tj" -X 
 check "student7 reset без токена"  401 -H "Host: student7.softclub.tj" -H "Content-Type: application/json" -X POST -d '{"seats":1,"hold_seconds":1}' "$L/test/reset"
 check "student8 webhook без токена" 401 -H "Host: student8.softclub.tj" -H "Content-Type: application/json" -X POST -d '{}' "$L/webhooks/payment"
 check "student8 /seats закрыт"     404 -H "Host: student8.softclub.tj" "$L/seats"
+check "student7 /api без входа"    401 -H "Host: student7.softclub.tj" "$L/api/auth/me"
+check "student8 /api закрыт"      404 -H "Host: student8.softclub.tj" "$L/api/auth/me"
 [ "$FAILED" = 0 ] || fail "стек отвечает не так, как ждали: docker compose logs --tail=100"
 
 say "5. Сайт nginx"

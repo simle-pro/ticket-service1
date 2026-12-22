@@ -10,6 +10,7 @@ services:
       POSTGRES_PASSWORD: integration-admin
       BOOKING_DB_PASSWORD: integration-booking
       PAYMENT_DB_PASSWORD: integration-payment
+      AUTH_DB_PASSWORD: integration-auth
     volumes: !override
       - type: tmpfs
         target: /var/lib/postgresql/data

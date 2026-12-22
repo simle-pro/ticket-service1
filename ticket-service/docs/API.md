@@ -99,3 +99,26 @@
 | booking-service | `GET /internal/bookings?limit=200` (1–1000) | 200, массив броней, новые сверху: `{id, seat_id, status, expires_at, created_at, paid_payment_id, paid_at, valid_until}`. Статус с учётом истечения (только в ответе, в БД не пишется). 401 без токена, 422 при неверном `limit` |
 | payment-service | `GET /internal/payments?limit=200&booking_id=<uuid>` | 200 `{"payments": [{id, booking_id, external_payment_id, status, counted, needs_refund, booking_marked_refunded, created_at, updated_at}]}`, новые сверху. Неверный `booking_id` → пустой список. 401 без токена, 503 если база недоступна |
 
+## 4. API аккаунтов (auth-service, `/api/*`, только на student7)
+Добавлено поверх ТЗ для сайта. Публичный API из разделов 1–2 не изменился и по-прежнему работает без входа (его использует автопроверка).
+Вход: заголовок `Authorization: Bearer <token>`. Ошибки приходят в формате `{"detail": "текст для человека"}`.
+Если booking-service или payment-service недоступен, ответ **503**.
+
+| Запрос | Кто | Ответ |
+|---|---|---|
+| `POST /api/auth/register` `{"username","password"}` | все | 201 `{token, user}`. Логин: 3–32 символа `A-Z a-z 0-9 _ . -`, без учёта регистра; пароль 8–128. 409 если логин занят, 422 если не подходит |
+| `POST /api/auth/login` `{"username","password"}` | все | 200 `{token, user}`. 401 неверно, 403 заблокирован, 429 после 5 ошибок за минуту |
+| `GET /api/auth/me` | вошедший | 200 `user` = `{id, username, role: buyer\|admin, blocked, created_at}` |
+| `POST /api/bookings` `{"seat_id"}` | вошедший | как `POST /bookings` (201/404/409), бронь запоминается за пользователем |
+| `GET /api/bookings/{id}` | владелец или админ | как `GET /bookings/{id}`; чужая бронь → 404 |
+| `POST /api/bookings/{id}/pay` | владелец или админ | как `POST /bookings/{id}/pay` (202/404/409) |
+| `GET /api/me/bookings` | вошедший | 200 `{"bookings": [{id, seat_id, status, expires_at, created_at}]}`, новые сверху; брони, удалённые сбросом зала, исчезают |
+| `GET /api/admin/overview` | админ | `{seats: {total, free, held, sold}, users: {total, admins}}` |
+| `GET /api/admin/bookings?limit=` | админ | все брони (раздел 3.3) + `username` (`null` — бронь через API без аккаунта) |
+| `GET /api/admin/payments?limit=` | админ | все платежи (раздел 3.3) + `username`, `seat_id` |
+| `GET /api/admin/users` | админ | `{"users": [user + bookings]}` |
+| `PATCH /api/admin/users/{id}` `{"role"?, "blocked"?}` | админ | 200 `user`. Свою учётку менять нельзя (400), поэтому хотя бы один админ остаётся всегда |
+| `POST /api/admin/reset` `{"seats","hold_seconds"}` | админ | как `/test/reset`, но `TEAM_TOKEN` хранится на сервере; привязки броней к пользователям очищаются |
+
+Админ создаётся при каждом старте из `ADMIN_USERNAME`/`ADMIN_PASSWORD`. Если такой пользователь уже есть, ему возвращаются роль admin и доступ, а пароль не меняется.
+
