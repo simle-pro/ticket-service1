@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Seat } from "./api";
-import { AdminReset } from "./components/AdminReset";
+import { AdminPage } from "./components/AdminPage";
 import { BookingPanel } from "./components/BookingPanel";
 import { Hall, Legend, type SeatMark } from "./components/Hall";
 import { MyBookings } from "./components/MyBookings";
@@ -136,7 +136,7 @@ export function App() {
           <a href="#/my" aria-current={route === "#/my" ? "page" : undefined}>
             Мои брони{heldNow > 0 && <span className="count" aria-label={`${heldNow} ждут оплаты`}>{heldNow}</span>}
           </a>
-          <a href="#/admin" aria-current={route === "#/admin" ? "page" : undefined}>Сброс зала</a>
+          <a href="#/admin" aria-current={route === "#/admin" ? "page" : undefined}>Админка</a>
         </nav>
       </header>
 
@@ -151,8 +151,8 @@ export function App() {
             }}
           />
         ) : route === "#/admin" ? (
-          <AdminReset
-            onDone={() => {
+          <AdminPage
+            onReset={() => {
               bookings.clear();
               setSelectedId(null);
               setSeats(null);

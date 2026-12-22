@@ -28,7 +28,7 @@ function columnsFor(n: number): number {
 
 export function Hall({ seats, marks, pending, onPick }: Props) {
   if (seats.length === 0) {
-    return <p className="hall-empty">В зале пока нет мест. Сбросьте зал на вкладке «Сброс зала».</p>;
+    return <p className="hall-empty">В зале пока нет мест. Сбросьте зал в админке.</p>;
   }
   if (seats.length > MAX_DRAWN) {
     return <SeatNumberForm seats={seats} pending={pending} onPick={onPick} />;
