@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.config import Settings
 from app.db import make_engine, make_log_engine, make_sessionmaker
 from app.booking_client import BookingClient
+from app.outlog import BatchLogWriter
 from app.gateway import GatewayClient
 
 
@@ -47,6 +48,7 @@ class Services:
             settings.http_timeout_seconds,
             log_sm,
             transport=booking_transport,
+            batch_log=BatchLogWriter(log_sm),
         )
         return cls(
             settings=settings, engine=engine, sm=sm, log_engine=log_engine, log_sm=log_sm, gateway=gateway, booking=booking
@@ -55,5 +57,6 @@ class Services:
     async def aclose(self) -> None:
         await self.gateway.aclose()
         await self.booking.aclose()
+        await self.booking._batch_log.aclose()
         await self.engine.dispose()
         await self.log_engine.dispose()

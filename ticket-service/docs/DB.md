@@ -51,7 +51,7 @@ creating ──(внешний POST /payments ок)──► processing ──we
 | `id` | bigserial PK | |
 | `received_at` | timestamptz default now() | |
 | `remote_addr` | varchar(64) | IP отправителя |
-| `headers` | jsonb | все заголовки, **кроме** `X-Team-Token`, `Authorization`, `Cookie` |
+| `headers` | jsonb | все заголовки, **кроме** `X-Team-Token`, `Authorization`, `Proxy-Authorization`, `Cookie` |
 | `body` | text | сырое тело как пришло |
 | `token_ok` | bool | токен верный? |
 | `response_status` | int | что ответили (200/401/404/400) |
@@ -62,7 +62,8 @@ creating ──(внешний POST /payments ок)──► processing ──we
 
 ### `outgoing_log`
 Каждый исходящий HTTP-запрос: к внешней платёжке (`target='gateway'`) и к booking-service (`target='booking'`).
-Строка вставляется **до** запроса и дополняется ответом после, поэтому видно даже запросы, во время которых сервис упал.
+Запросы к платёжке: строка вставляется **до** запроса и дополняется ответом после, поэтому видно даже запрос, во время
+которого сервис упал. Запросы к booking-service: одна готовая строка после ответа, записывается пачками (D-P22).
 | Поле | Тип | Описание |
 |---|---|---|
 | `id` | bigserial PK | |

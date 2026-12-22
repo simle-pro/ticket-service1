@@ -18,6 +18,7 @@ NOT_FOUND = "not_found"
 
 class BookingClient(LoggedClient):
     target = "booking"
+    log_before_request = False  # internal calls: one row after the call, written in batches
 
     async def get_booking(self, booking_id: uuid.UUID) -> dict[str, Any] | None:
         resp = await self.request("GET", f"/internal/bookings/{booking_id}")

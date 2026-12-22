@@ -28,7 +28,7 @@ log = logging.getLogger("payment.reconciler")
 
 ADVISORY_KEY = 727002
 BATCH = 200
-WATCH_FAILED_SECONDS = 900
+WATCH_FAILED_SECONDS = 900  # failed payments with an external id are re-checked for 15 minutes
 CYCLE_LIMIT_SECONDS = 60  # one pass never runs longer than this
 GATEWAY_FAILS_PER_CYCLE = 3  # gateway down: stop asking it until the next pass
 
@@ -36,7 +36,7 @@ GATEWAY_FAILS_PER_CYCLE = 3  # gateway down: stop asking it until the next pass
 async def _touch(svc: Services, payment_id: uuid.UUID) -> None:
     """Move a visited row to the end of the queue, so rows that stay unresolved cannot block newer ones."""
     async with svc.sm() as s, s.begin():
-        await s.execute(update(Payment).where(Payment.id == payment_id).values(updated_at=func.now()))  # failed payments with an external id are re-checked for 15 minutes
+        await s.execute(update(Payment).where(Payment.id == payment_id).values(updated_at=func.now()))
 
 
 def _older_than(column, seconds: float):

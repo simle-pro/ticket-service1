@@ -62,3 +62,17 @@ async def test_mock_requires_token(booking):
         assert (await c.get(f"/internal/bookings/{bid}", headers={"X-Team-Token": "x"})).status_code == 401
         assert (await c.get(f"/internal/bookings/{bid}", headers={"X-Team-Token": TOKEN})).status_code == 200
         assert (await c.get("/internal/bookings/not-a-uuid", headers={"X-Team-Token": TOKEN})).status_code == 404
+
+
+async def test_booking_calls_are_logged_in_one_row(svc, booking):
+    from tests.helpers import outgoing
+
+    bid = booking.create()
+    await svc.booking.get_booking(bid)
+    booking.down = True
+    with pytest.raises(UpstreamUnavailable):
+        await svc.booking.get_booking(bid)
+    rows = sorted((r for r in await outgoing(svc) if r.target == "booking"), key=lambda r: r.started_at)
+    assert len(rows) == 2
+    assert rows[0].response_status == 200 and rows[0].finished_at is not None and rows[0].started_at.tzinfo
+    assert rows[1].response_status is None and "ConnectError" in rows[1].error

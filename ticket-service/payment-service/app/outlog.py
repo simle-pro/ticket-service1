@@ -43,8 +43,8 @@ async def outgoing_start(
             )
             await s.commit()
             return row_id
-    except Exception:
-        log.exception("outgoing_log insert failed")
+    except Exception as exc:
+        log.warning("outgoing_log insert failed: %s", type(exc).__name__)
         return None
 
 
@@ -73,8 +73,8 @@ async def outgoing_finish(
                 )
             )
             await s.commit()
-    except Exception:
-        log.exception("outgoing_log update failed")
+    except Exception as exc:
+        log.warning("outgoing_log update failed: %s", type(exc).__name__)
 
 
 async def webhook_received(
@@ -94,8 +94,8 @@ async def webhook_received(
             )
             await s.commit()
             return row_id
-    except Exception:
-        log.exception("webhook_log insert failed")
+    except Exception as exc:
+        log.warning("webhook_log insert failed: %s", type(exc).__name__)
         return None
 
 
@@ -112,5 +112,76 @@ async def webhook_finished(
                 .values(token_ok=token_ok, response_status=status, result=result[:MAX_BODY], processed_at=func.now())
             )
             await s.commit()
-    except Exception:
-        log.exception("webhook_log update failed")
+    except Exception as exc:
+        log.warning("webhook_log update failed: %s", type(exc).__name__)
+
+
+class BatchLogWriter:
+    """Writes finished outgoing requests in batches through ONE connection.
+
+    Under a burst of hundreds of requests, one INSERT of many rows is far cheaper than hundreds of
+    separate transactions fighting for the pool (they used to slow requests down and lose rows)."""
+
+    MAX_QUEUE = 20_000
+    MAX_BATCH = 500
+
+    def __init__(self, sm: async_sessionmaker[AsyncSession]) -> None:
+        self._sm = sm
+        self._queue: asyncio.Queue[dict] | None = None
+        self._task: asyncio.Task | None = None
+        self.dropped = 0
+
+    def put(self, row: dict) -> None:
+        if self._queue is None:
+            self._queue = asyncio.Queue(self.MAX_QUEUE)
+            self._task = asyncio.create_task(self._run())
+        try:
+            self._queue.put_nowait(row)
+        except asyncio.QueueFull:
+            self.dropped += 1
+
+    async def _run(self) -> None:
+        assert self._queue is not None
+        while True:
+            rows = [await self._queue.get()]
+            while len(rows) < self.MAX_BATCH and not self._queue.empty():
+                rows.append(self._queue.get_nowait())
+            try:
+                async with asyncio.timeout(10), self._sm() as s:
+                    await s.execute(insert(OutgoingLog), rows)
+                    await s.commit()
+            except Exception as exc:
+                log.warning("outgoing_log batch of %s rows failed: %s", len(rows), type(exc).__name__)
+            finally:
+                for _ in rows:
+                    self._queue.task_done()
+
+    async def flush(self, timeout: float = 5) -> None:
+        if self._queue is not None:
+            try:
+                await asyncio.wait_for(self._queue.join(), timeout)
+            except TimeoutError:
+                pass
+
+    async def aclose(self) -> None:
+        await self.flush()
+        if self._task is not None:
+            self._task.cancel()
+
+
+def outgoing_row(
+    *, target: str, method: str, url: str, body: Any, started_at, status: int | None,
+    response_body: Any, error: str | None, duration_ms: int, finished_at,
+) -> dict:
+    return {
+        "target": target,
+        "method": method,
+        "url": url,
+        "request_body": to_text(body),
+        "response_status": status,
+        "response_body": to_text(response_body),
+        "error": error,
+        "duration_ms": duration_ms,
+        "started_at": started_at,
+        "finished_at": finished_at,
+    }

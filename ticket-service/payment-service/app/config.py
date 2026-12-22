@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # one worker by default: payment_db shares the postgres container (max_connections=100) with booking_db
     db_pool_size: int = 20
     db_max_overflow: int = 20
-    log_db_pool_size: int = 5
+    log_db_pool_size: int = 10
     log_db_max_overflow: int = 10
     lock_timeout_ms: int = 15000
 

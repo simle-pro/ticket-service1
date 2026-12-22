@@ -143,11 +143,12 @@ async def test_sigkill_during_pay_then_reconciler_finishes_without_second_charge
                     return None  # connection lost because of the kill
 
             tasks = [asyncio.create_task(pay(b)) for b in bids for _ in range(PARALLEL_PER_BOOKING)]
-            # wait until every booking has an active payment row, i.e. the app is mid-/pay
+            # wait until every booking has an active payment row AND the gateway has accepted every POST
+            # (still answering slowly), i.e. the app is mid-/pay with money already being taken
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 rows = await _rows(engine, "SELECT count(*) FROM payments WHERE status='creating'")
-                if rows[0][0] == N_BOOKINGS and gw.create_calls >= 1:
+                if rows[0][0] == N_BOOKINGS and gw.create_calls == N_BOOKINGS:
                     break
                 await asyncio.sleep(0.1)
             app_proc.kill()

@@ -1,5 +1,5 @@
 from tests.conftest import TOKEN
-from tests.helpers import outgoing, payments, webhooks
+from tests.helpers import flush_logs, outgoing, payments, webhooks
 
 
 async def test_reset_requires_token(client, booking, svc):
@@ -14,6 +14,7 @@ async def test_reset_clears_all_tables(client, booking, svc):
     bid = booking.create()
     await client.post(f"/bookings/{bid}/pay")
     await client.post("/webhooks/payment", json={"order_id": str(bid), "status": "failed"}, headers={"X-Team-Token": TOKEN})
+    await flush_logs(svc)
     r = await client.post("/internal/reset", headers={"X-Team-Token": TOKEN})
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     assert await payments(svc) == [] and await outgoing(svc) == [] and await webhooks(svc) == []
