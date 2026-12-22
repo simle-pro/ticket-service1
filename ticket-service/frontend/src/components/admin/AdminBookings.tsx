@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CancelButton } from "../CancelButton";
 import { admin, type AdminBooking } from "../../auth";
 import { STATUS_LABEL } from "../../messages";
 import { short, when } from "./AdminPage";
@@ -9,11 +10,13 @@ const FILTERS = [
   ["held", "Ждут оплаты"],
   ["paid", "Оплачены"],
   ["expired", "Истекли"],
+  ["cancelled", "Отменены"],
   ["refunded", "Возвраты"],
 ] as const;
 
 export function AdminBookings() {
-  const { rows, error, at } = useAdminRows<AdminBooking>(admin.bookings);
+  const { rows, error, at, reload } = useAdminRows<AdminBooking>(admin.bookings);
+  const [note, setNote] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -28,6 +31,7 @@ export function AdminBookings() {
       error={error}
       at={at}
       empty="Броней с такими условиями нет."
+      note={note}
       toolbar={
         <>
           <div className="chips" role="group" aria-label="Статус">
@@ -52,6 +56,7 @@ export function AdminBookings() {
             <th scope="col">Срок оплаты</th>
             <th scope="col">Оплачена</th>
             <th scope="col">Бронь</th>
+            <th scope="col"><span className="visually-hidden">Действия</span></th>
           </tr>
         </thead>
         <tbody>
@@ -64,6 +69,21 @@ export function AdminBookings() {
               <td>{when(b.expires_at)}</td>
               <td>{when(b.paid_at)}</td>
               <td><code title={b.id}>{short(b.id)}</code></td>
+              <td>
+                {(b.status === "held" || b.status === "paid") && (
+                  <CancelButton
+                    id={b.id}
+                    seatId={b.seat_id}
+                    paid={b.status === "paid"}
+                    label={b.status === "paid" ? "Вернуть" : "Отменить"}
+                    onDone={(m) => {
+                      setNote(m);
+                      reload();
+                    }}
+                    onError={setNote}
+                  />
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

@@ -5,7 +5,29 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
   paid: "Оплачено",
   expired: "Время вышло",
   refunded: "Деньги возвращены",
+  cancelled: "Отменено",
 };
+
+export function cancelDone(r: { refund: string | null }, seatId: number): string {
+  if (r.refund === "refunded") return `Бронь места ${seatId} отменена, деньги вернулись.`;
+  if (r.refund) return `Бронь места ${seatId} отменена. Деньги вернутся в течение нескольких минут.`;
+  return `Бронь места ${seatId} отменена, место свободно.`;
+}
+
+export function cancelError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409 || err.status === 503 || err.status === 404) return err.detail;
+    if (err.status === 0) return "Нет связи с сервером. Бронь не отменена, попробуйте ещё раз.";
+  }
+  return "Отменить не получилось. Попробуйте ещё раз.";
+}
+
+/** Until when a paid ticket can still be returned by its buyer (null: no longer). */
+export function refundUntil(paidAt: string | null, windowSeconds: number, now = Date.now()): number | null {
+  if (!paidAt) return null;
+  const until = Date.parse(paidAt) + windowSeconds * 1000;
+  return until > now ? until : null;
+}
 
 export function reserveError(err: unknown, seatId: number): string {
   if (err instanceof ApiError) {

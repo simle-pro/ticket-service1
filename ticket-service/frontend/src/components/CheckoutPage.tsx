@@ -1,18 +1,23 @@
 import { useCallback, useState } from "react";
 import { ApiError, formatClock, secondsLeft, type Booking } from "../api";
-import { me } from "../auth";
+import { me, type MyBooking } from "../auth";
+import { CancelButton } from "./CancelButton";
 import { usePoll, useTick } from "../hooks";
-import { payError } from "../messages";
+import { payError, refundUntil } from "../messages";
 import { paying } from "../route";
 
 interface Props {
   id: string;
+  info: MyBooking | undefined; // the same booking from "my bookings": payment time for the refund window
+  windowSeconds: number;
+  isAdmin: boolean;
   onChanged: () => void; // refresh the header timer and "my bookings"
+  say: (text: string) => void;
 }
 
 const SLOW_CONFIRM_SECONDS = 20;
 
-export function CheckoutPage({ id, onChanged }: Props) {
+export function CheckoutPage({ id, info, windowSeconds, isAdmin, onChanged, say }: Props) {
   useTick(250);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [holdSeconds, setHoldSeconds] = useState<number | null>(null);
@@ -65,6 +70,14 @@ export function CheckoutPage({ id, onChanged }: Props) {
     );
   }
   if (!booking) return <p className="hall-empty">Загружаем бронь…</p>;
+
+  const cancelled = (message: string) => {
+    say(message);
+    onChanged();
+    void load();
+  };
+  const returnUntil = isAdmin ? null : refundUntil(info?.paid_at ?? null, windowSeconds);
+  const canReturn = booking.status === "paid" && (isAdmin || returnUntil !== null);
 
   const left = Math.min(secondsLeft(booking), holdSeconds ?? Infinity);
   const share = holdSeconds ? Math.min(1, left / holdSeconds) : 1;
@@ -125,14 +138,36 @@ export function CheckoutPage({ id, onChanged }: Props) {
               <h1>Оплачено</h1>
               <p>Билет на место {booking.seat_id} ваш. Покажите номер брони на входе.</p>
               <div className="checkout-actions">
-                <a className="btn btn--primary" href="#/my">Мои брони</a>
+                <a className="btn btn--primary" href="#/my">Мои билеты</a>
                 <a className="btn" href="#/">Купить ещё</a>
               </div>
+              {canReturn && (
+                <p className="checkout-return">
+                  {returnUntil
+                    ? `Передумали? Билет можно вернуть до ${new Date(returnUntil).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`
+                    : "Вы администратор: билет можно вернуть в любое время."}{" "}
+                  <CancelButton id={booking.id} seatId={booking.seat_id} paid className="link-btn" onDone={cancelled} onError={setError} />
+                </p>
+              )}
+            </>
+          ) : booking.status === "cancelled" ? (
+            <>
+              <h1>Бронь отменена</h1>
+              <p>
+                {info?.refunded_payment
+                  ? "Место освобождено. Деньги возвращаются, это займёт несколько минут."
+                  : "Место освобождено. Если оплата всё же пройдёт, деньги вернутся автоматически."}
+              </p>
+              <a className="btn btn--primary" href="#/">Выбрать место</a>
             </>
           ) : booking.status === "refunded" ? (
             <>
               <h1>Деньги возвращены</h1>
-              <p>Оплата пришла уже после окончания брони, поэтому мы вернули деньги. Место можно выбрать снова.</p>
+              <p>
+                {info?.refunded_payment
+                  ? "Билет возвращён, деньги вернулись на карту. Место можно выбрать снова."
+                  : "Оплата пришла уже после окончания брони или отмены, поэтому мы вернули деньги. Место можно выбрать снова."}
+              </p>
               <a className="btn btn--primary" href="#/">Выбрать место</a>
             </>
           ) : (
@@ -141,6 +176,9 @@ export function CheckoutPage({ id, onChanged }: Props) {
               <p>Место освобождено. Если вы успели заплатить, деньги вернутся автоматически.</p>
               <a className="btn btn--primary" href="#/">Выбрать другое место</a>
             </>
+          )}
+          {booking.status === "held" && left > 0 && (
+            <CancelButton id={booking.id} seatId={booking.seat_id} paid={false} className="btn btn--quiet" onDone={cancelled} onError={setError} />
           )}
           {error && <p className="panel-error" role="alert">{error}</p>}
         </div>

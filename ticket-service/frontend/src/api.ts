@@ -2,7 +2,7 @@
 // so every request is same-origin and needs no CORS.
 
 export type SeatStatus = "free" | "held" | "sold";
-export type BookingStatus = "held" | "paid" | "expired" | "refunded";
+export type BookingStatus = "held" | "paid" | "expired" | "refunded" | "cancelled";
 
 export interface Seat {
   id: number;

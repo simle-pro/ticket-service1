@@ -105,10 +105,32 @@ export async function authed<T>(method: string, path: string, body?: unknown): P
 
 export interface MyBooking extends Booking {
   created_at: string;
+  paid_at: string | null;
+  cancelled_at: string | null;
+  refunded_payment: boolean; // was paid before the cancel: the money is (being) returned
 }
 
+export interface MyBookings {
+  bookings: MyBooking[];
+  cancel_window_seconds: number;
+}
+
+export interface CancelResult {
+  status: string;
+  refund: "refunded" | "refunding" | "pending" | "manual" | null;
+}
+
+// cancels made in this tab: the page already told the user, no second toast
+export const ownCancels = new Set<string>();
+
 export const me = {
-  bookings: () => authed<{ bookings: MyBooking[] }>("GET", "/api/me/bookings").then((r) => r.bookings),
+  bookings: () => authed<MyBookings>("GET", "/api/me/bookings"),
+  cancel: (id: string) => {
+    ownCancels.add(id);
+    return authed<CancelResult>("POST", `/api/bookings/${encodeURIComponent(id)}/cancel`);
+  },
+  changePassword: (oldPassword: string, newPassword: string) =>
+    authed<{ status: string }>("POST", "/api/auth/password", { old_password: oldPassword, new_password: newPassword }),
   reserve: (seatId: number) => authed<Booking>("POST", "/api/bookings", { seat_id: seatId }),
   booking: (id: string) => authed<Booking>("GET", `/api/bookings/${encodeURIComponent(id)}`),
   pay: (id: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/pay`),
@@ -119,6 +141,8 @@ export interface AdminBooking extends Booking {
   paid_payment_id: string | null;
   paid_at: string | null;
   valid_until: string | null;
+  refund_payment_id: string | null;
+  cancelled_at: string | null;
   username: string | null;
 }
 

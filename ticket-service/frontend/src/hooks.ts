@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 // Calls fn now and then every `ms`, skipping ticks while the tab is hidden and never overlapping calls.
-export function usePoll(fn: () => Promise<void> | void, ms: number, enabled = true): void {
+// `restart` changing runs fn at once (e.g. after an action that changed the data).
+export function usePoll(fn: () => Promise<void> | void, ms: number, enabled = true, restart = 0): void {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
@@ -31,7 +32,7 @@ export function usePoll(fn: () => Promise<void> | void, ms: number, enabled = tr
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [ms, enabled]);
+  }, [ms, enabled, restart]);
 }
 
 // Re-renders every `ms` so countdowns move.

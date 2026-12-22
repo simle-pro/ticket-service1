@@ -17,17 +17,17 @@ export function Header({ route, username, isAdmin, held }: Props) {
       <a className="brand" href="#/">Партер</a>
       <nav aria-label="Разделы">
         <a href="#/" aria-current={current("hall")}>Зал</a>
-        {username && <a href="#/my" aria-current={current("my")}>Мои брони</a>}
+        {username && <a href="#/my" aria-current={current("my")}>Мои билеты</a>}
         {isAdmin && <a href="#/admin" aria-current={current("admin")}>Админка</a>}
       </nav>
       <div className="top-right">
         {held.length > 0 && <TimerPill held={held} active={route.page === "checkout" ? route.param : null} />}
         {username ? (
           <span className="account">
-            <span className="account-name">
+            <a className="account-name" href="#/profile" aria-current={current("profile")} title="Профиль и история покупок">
               {username}
               {isAdmin && <span className="role-badge">админ</span>}
-            </span>
+            </a>
             <button type="button" className="link-btn" onClick={() => auth.logout()}>
               Выйти
             </button>

@@ -7,6 +7,7 @@ export function useAdminRows<T>(load: () => Promise<T[]>, everyMs = 4000) {
   const [rows, setRows] = useState<T[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [at, setAt] = useState<Date | null>(null);
+  const [round, setRound] = useState(0);
   usePoll(async () => {
     try {
       setRows(await load());
@@ -15,8 +16,8 @@ export function useAdminRows<T>(load: () => Promise<T[]>, everyMs = 4000) {
     } catch (err) {
       setError(err instanceof ApiError ? (err.status === 0 ? "Нет связи с сервером" : err.detail) : "Не удалось загрузить");
     }
-  }, everyMs);
-  return { rows, error, at };
+  }, everyMs, true, round);
+  return { rows, error, at, reload: () => setRound((n) => n + 1) };
 }
 
 export function TableShell({
@@ -25,6 +26,7 @@ export function TableShell({
   at,
   empty,
   toolbar,
+  note,
   children,
 }: {
   rows: unknown[] | null;
@@ -32,6 +34,7 @@ export function TableShell({
   at: Date | null;
   empty: string;
   toolbar?: ReactNode;
+  note?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -42,6 +45,7 @@ export function TableShell({
           {error ? <span className="form-error">{error}</span> : at ? `Обновлено в ${at.toLocaleTimeString("ru-RU")}` : "Загружаем…"}
         </span>
       </div>
+      {note && <p className="table-note" role="status">{note}</p>}
       {rows && rows.length === 0 ? <p className="muted">{empty}</p> : <div className="table-scroll">{children}</div>}
     </div>
   );

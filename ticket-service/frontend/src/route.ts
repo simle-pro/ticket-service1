@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export interface Route {
-  page: "hall" | "login" | "register" | "checkout" | "my" | "admin";
+  page: "hall" | "login" | "register" | "checkout" | "my" | "profile" | "admin";
   param: string | null; // booking id for checkout, admin tab
   next: string | null; // where to go after signing in
 }
@@ -15,6 +15,7 @@ export function parseRoute(hash: string): Route {
     case "login":
     case "register":
     case "my":
+    case "profile":
       return { page, param: null, next };
     case "checkout":
       return { page, param: parts[1] ?? null, next: null };

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Seat } from "./api";
-import { auth, me, useSession, type MyBooking } from "./auth";
+import { auth, me, ownCancels, useSession, type MyBooking } from "./auth";
 import { AdminPage } from "./components/admin/AdminPage";
 import { AuthPage } from "./components/AuthPage";
 import { CheckoutPage } from "./components/CheckoutPage";
 import { Hall, Legend, type SeatMark } from "./components/Hall";
 import { Header } from "./components/Header";
 import { MyBookingsPage } from "./components/MyBookingsPage";
+import { ProfilePage } from "./components/ProfilePage";
 import { usePoll } from "./hooks";
 import { reserveError, seatsWord } from "./messages";
 import { go, loginHref, useRoute } from "./route";
@@ -21,6 +22,7 @@ export function App() {
   const [seatsDown, setSeatsDown] = useState(false);
   const [mine, setMine] = useState<MyBooking[]>([]);
   const [mineLoaded, setMineLoaded] = useState(false);
+  const [cancelWindow, setCancelWindow] = useState(1200);
   const [pendingSeat, setPendingSeat] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -34,7 +36,7 @@ export function App() {
 
   // Pages that need an account or the admin role.
   useEffect(() => {
-    if (!user && (route.page === "my" || route.page === "admin" || route.page === "checkout")) {
+    if (!user && (route.page === "my" || route.page === "profile" || route.page === "admin" || route.page === "checkout")) {
       go(loginHref(window.location.hash || "#/"));
     } else if (user && !isAdmin && route.page === "admin") {
       go("#/");
@@ -59,13 +61,17 @@ export function App() {
   const loadMine = useCallback(async () => {
     if (!auth.get()) return;
     try {
-      const list = await me.bookings();
+      const { bookings: list, cancel_window_seconds } = await me.bookings();
+      setCancelWindow(cancel_window_seconds);
       // tell about changes that happened while the user was elsewhere
       for (const b of list) {
         const was = previous.current.get(b.id);
         if (was === "held" && b.status === "paid") say(`Оплачено: место ${b.seat_id} ваше.`);
         if (was === "held" && b.status === "expired") say(`Время на оплату места ${b.seat_id} вышло, место освобождено.`);
-        if (was === "held" && b.status === "refunded") say(`Оплата места ${b.seat_id} пришла поздно, деньги возвращены.`);
+        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(`Оплата места ${b.seat_id} пришла поздно, деньги возвращены.`);
+        // cancelled by an admin (own cancels already got their message)
+        if ((was === "held" || was === "paid") && b.status !== was && (b.status === "cancelled" || b.status === "refunded") && !ownCancels.has(b.id))
+          say(`Администратор отменил бронь места ${b.seat_id}.${was === "paid" ? " Деньги возвращаются." : ""}`);
       }
       previous.current = new Map(list.map((b) => [b.id, b.status]));
       setMine(list);
@@ -139,9 +145,19 @@ export function App() {
         {route.page === "login" || route.page === "register" ? (
           <AuthPage key={route.page} mode={route.page} next={route.next} />
         ) : route.page === "checkout" && user && route.param ? (
-          <CheckoutPage key={route.param} id={route.param} onChanged={loadMine} />
+          <CheckoutPage
+            key={route.param}
+            id={route.param}
+            info={mine.find((b) => b.id === route.param)}
+            windowSeconds={cancelWindow}
+            isAdmin={isAdmin}
+            onChanged={loadMine}
+            say={say}
+          />
         ) : route.page === "my" && user ? (
-          <MyBookingsPage items={mine} loaded={mineLoaded} />
+          <MyBookingsPage items={mine} loaded={mineLoaded} windowSeconds={cancelWindow} isAdmin={isAdmin} onChanged={loadMine} say={say} />
+        ) : route.page === "profile" && user ? (
+          <ProfilePage user={user} items={mine} loaded={mineLoaded} />
         ) : route.page === "admin" && isAdmin ? (
           <AdminPage
             tab={route.param}
