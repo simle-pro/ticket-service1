@@ -99,7 +99,7 @@ class MockBooking:
             try:
                 bid = uuid.UUID(booking_id)
             except ValueError:
-                raise HTTPException(404, "booking not found")
+                raise HTTPException(404, "booking not found") from None
             b = mock.bookings.get(bid)
             if b is None:
                 raise HTTPException(404, "booking not found")
