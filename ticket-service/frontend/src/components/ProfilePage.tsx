@@ -1,6 +1,6 @@
 import { tr, translateDetail } from "../i18n";
 import { History, KeyRound } from "lucide-react";
-import { cinemaDate, cinemaTime, getFilm, placeNumber, rowNumber } from "../cinema";
+import { ANDROID_APP, cinemaDate, cinemaTime, getFilm, placeNumber, rowNumber } from "../cinema";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { me, type MyBooking, type User } from "../auth";
@@ -41,7 +41,7 @@ export function ProfilePage({ user, items, loaded }: Props) {
               {user.guest ? tr("Гость") : user.username}
               <span className={`role-badge${user.role === "admin" ? "" : " role-badge--buyer"}`}>{user.role === "admin" ? tr("админ") : tr("покупатель")}</span>
             </p>
-            {user.guest ? <p className="muted">{tr("Билеты и чеки доступны в этом браузере.")}</p> : user.created_at && <p className="muted">{tr("С нами с")} {cinemaDate(user.created_at, true)}</p>}
+            {user.guest ? <p className="muted">{ANDROID_APP ? tr("Билеты и чеки доступны в этом приложении.") : tr("Билеты и чеки доступны в этом браузере.")}</p> : user.created_at && <p className="muted">{tr("С нами с")} {cinemaDate(user.created_at, true)}</p>}
           </div>
         </div>
         <dl className="profile-stats">
@@ -92,7 +92,8 @@ export function ProfilePage({ user, items, loaded }: Props) {
       </div>
       {user.guest ? <aside className="profile-password form">
         <h2>{tr("Гостевой режим")}</h2>
-        <p className="muted">{tr("Карта и история привязаны к этому браузеру. Если очистить данные сайта, доступ к ним пропадёт.")}</p>
+        <p className="muted">{ANDROID_APP ? tr("Карта и история привязаны к приложению. Если удалить приложение или очистить его данные, доступ к ним пропадёт.")
+          : tr("Карта и история привязаны к этому браузеру. Если очистить данные сайта, доступ к ним пропадёт.")}</p>
         <a className="btn" href="#/login">{tr("Войти в другой аккаунт")}</a>
       </aside> : <PasswordForm />}
     </section>

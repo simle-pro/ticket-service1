@@ -1,10 +1,9 @@
 import { tr } from "../i18n";
-import { locale } from "../preferences";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock3, Copy, CreditCard, Printer, RotateCcw, TimerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, formatClock, secondsLeft, type Booking, type Receipt } from "../api";
 import { me, type MyBooking } from "../auth";
-import { cinemaTime, getFilm, nextShow, placeNumber, rowNumber, ticketPrice } from "../cinema";
+import { ANDROID_APP, cinemaTime, getFilm, nextShow, placeNumber, receiptDateTime, rowNumber, ticketPrice } from "../cinema";
 import { usePoll, useTick } from "../hooks";
 import { payError, refundUntil } from "../messages";
 import { filmHref, go, paying } from "../route";
@@ -112,9 +111,7 @@ function PaymentForm({ id, busy, pay }: { id: string; busy: boolean; pay: (code:
 }
 
 function PaymentReceipt({ receipt }: { receipt: Receipt }) {
-  const when = new Date(receipt.paid_at).toLocaleString(locale(), {
-    timeZone: "Asia/Dushanbe", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  });
+  const when = receiptDateTime(receipt.paid_at);
   return <>
     <dl className="receipt">
       <div><dt>{tr("Оплата · Душанбе")}</dt><dd>{when}</dd></div>
@@ -125,7 +122,7 @@ function PaymentReceipt({ receipt }: { receipt: Receipt }) {
     </dl>
     <p className="hint">{tr("Демонстрационный чек · Партер")}</p>
     <div className="checkout-actions">
-      <button type="button" className="btn btn--primary" onClick={() => window.print()}><Printer size={17} />{tr("Печать / PDF")}</button>
+      <button type="button" className="btn btn--primary" onClick={() => ANDROID_APP ? location.assign("parter://print") : window.print()}><Printer size={17} />{tr("Печать / PDF")}</button>
       <a className="btn" href={cinemaHref("#/my")}>{tr("Мои билеты")}</a>
     </div>
   </>;

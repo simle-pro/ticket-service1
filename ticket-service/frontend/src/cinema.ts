@@ -58,6 +58,18 @@ export const seatLabel = (id: number) => tr("Ряд {0} · Место {1}", rowN
 const timeZone = "Asia/Dushanbe";
 const localTime = new Intl.DateTimeFormat("ru-RU", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
+// Android WebView can fall back to US dates and AM/PM when Tajik ICU data is absent.
+const receiptClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone, day: "2-digit", month: "2-digit", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+export function receiptDateTime(value: string) {
+  const parts = Object.fromEntries(receiptClock.formatToParts(Date.parse(value)).map(part => [part.type, part.value]));
+  const date = [parts.day, parts.month, parts.year].join(preferences().lang === "en" ? "/" : ".");
+  return date + ", " + [parts.hour, parts.minute, parts.second].join(":");
+}
+
 // Some browsers silently fall back to Russian when the Tajik ICU data is missing.
 const tajikMonths = [
   "январ", "феврал", "март", "апрел", "май", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр",

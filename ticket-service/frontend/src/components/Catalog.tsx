@@ -1,8 +1,9 @@
 import { tr } from "../i18n";
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Clock3, Snowflake, Ticket } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock3, Download, Snowflake, Ticket } from "lucide-react";
 import { usePreferences } from "../preferences";
-import { FILMS, nextShow } from "../cinema";
+import { CINEMA } from "../sites";
+import { ANDROID_APP, FILMS, nextShow } from "../cinema";
 import { filmHref } from "../route";
 
 export function Catalog() {
@@ -49,7 +50,12 @@ export function Catalog() {
         </div>
       </section>
       <section className="cinema-width repertoire" aria-labelledby="now-showing">
-        <h2 id="now-showing">{tr("Сейчас в кино")}</h2>
+        <div className="repertoire-heading">
+          <h2 id="now-showing">{tr("Сейчас в кино")}</h2>
+          {!ANDROID_APP && <a className="apk-download" href={CINEMA + "Parter.apk"} download="Parter.apk">
+            <Download size={17} aria-hidden="true" />{tr("Скачать APK")}
+          </a>}
+        </div>
         <div className="film-grid">
           {FILMS.map(item => {
             const show = nextShow(undefined, item.time);

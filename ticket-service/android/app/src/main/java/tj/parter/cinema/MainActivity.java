@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintManager;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
@@ -26,6 +27,7 @@ import java.io.IOException;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = BuildConfig.ORIGIN;
     private static final Uri SERVER = Uri.parse(ORIGIN);
+    private static final Uri PAYMENT = Uri.parse(BuildConfig.PAYMENT_ORIGIN);
     private WebView cinema;
 
     @Override
@@ -39,7 +41,7 @@ public final class MainActivity extends Activity {
         cinema.setBackgroundColor(Color.rgb(11, 12, 15));
         cinema.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = cinema.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " ParterAndroid/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " ParterAndroid/" + BuildConfig.VERSION_NAME);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -50,20 +52,25 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptThirdPartyCookies(cinema, false);
-        cookies.setCookie(ORIGIN, "parter_device=" + getString(R.string.installation) + "; Path=/; Secure; HttpOnly; SameSite=Strict");
+        if (BuildConfig.LAN) {
+            cookies.setCookie(ORIGIN, "parter_device=" + getString(R.string.installation) + "; Path=/; Secure; HttpOnly; SameSite=Strict");
+        }
         cinema.setWebViewClient(new CinemaClient());
         cinema.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-                if (!isLocal(Uri.parse(url)) || isFinishing()) {
+                if (!isTrusted(Uri.parse(url)) || isFinishing()) {
                     result.cancel();
                     return true;
                 }
+                boolean en = message.startsWith("[en] ");
+                boolean tg = message.startsWith("[tg] ");
                 new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("Партер")
-                    .setMessage(message)
-                    .setNegativeButton("Назад", (dialog, which) -> result.cancel())
-                    .setPositiveButton("Подтвердить", (dialog, which) -> result.confirm())
+                    .setIcon(R.drawable.parter_mark)
+                    .setTitle(en ? "Parter" : "Партер")
+                    .setMessage(en || tg || message.startsWith("[ru] ") ? message.substring(5) : message)
+                    .setNegativeButton(en ? "Back" : tg ? "Бозгашт" : "Назад", (dialog, which) -> result.cancel())
+                    .setPositiveButton(en ? "Confirm" : tg ? "Тасдиқ" : "Подтвердить", (dialog, which) -> result.confirm())
                     .setOnCancelListener(dialog -> result.cancel())
                     .show();
                 return true;
@@ -84,22 +91,38 @@ public final class MainActivity extends Activity {
         if (saved == null || cinema.restoreState(saved) == null) cinema.loadUrl(ORIGIN + "/");
     }
 
-    private static boolean isLocal(Uri url) {
-        return "https".equals(url.getScheme()) && SERVER.getHost().equals(url.getHost())
-            && SERVER.getPort() == url.getPort() && url.getUserInfo() == null;
+    private static boolean isTrusted(Uri url) {
+        return "https".equals(url.getScheme()) && url.getUserInfo() == null
+            && (SERVER.getEncodedAuthority().equals(url.getEncodedAuthority())
+                || PAYMENT.getEncodedAuthority().equals(url.getEncodedAuthority()));
     }
 
     private final class CinemaClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !isLocal(request.getUrl()) || !"/".equals(request.getUrl().getPath());
+            Uri uri = request.getUrl();
+            if ("parter://print".equals(uri.toString())) {
+                String current = view.getUrl();
+                if (request.isForMainFrame() && request.hasGesture() && current != null) {
+                    Uri page = Uri.parse(current);
+                    String route = page.getFragment();
+                    PrintManager printer = getSystemService(PrintManager.class);
+                    if (isTrusted(page) && printer != null && route != null
+                            && route.matches("/(checkout|pay)/[a-fA-F0-9-]{36}")) {
+                        String name = "Parter-" + route.substring(route.lastIndexOf('/') + 1, route.lastIndexOf('/') + 9);
+                        printer.print(name, view.createPrintDocumentAdapter(name), null);
+                    }
+                }
+                return true;
+            }
+            return !isTrusted(uri) || !"/".equals(uri.getEncodedPath());
         }
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             String path = uri.getPath();
-            if (!isLocal(uri) || path == null || path.contains("..")) return missing();
+            if (!isTrusted(uri) || path == null || !path.startsWith("/") || path.contains("..")) return missing();
             if (path.startsWith("/api/") || path.equals("/seats")) return null;
             if (!request.getMethod().equals("GET")) return missing();
             String name = path.equals("/") ? "index.html" : path.substring(1);
@@ -136,6 +159,8 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // API 33+ registers OnBackInvokedDispatcher in onCreate. Older phones use this callback.
+    @SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { back(); }
     @Override protected void onPause() { cinema.onPause(); super.onPause(); }
     @Override protected void onResume() { super.onResume(); cinema.onResume(); }

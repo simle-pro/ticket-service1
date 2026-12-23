@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 import { ANDROID_APP, ticketPrice, type Film } from "../cinema";
 import type { Booking, Seat } from "../api";
+import { cinemaSite } from "../sites";
 import { Reservation } from "./Reservation";
 import { Legend, SeatMap, type SeatMark } from "./SeatMap";
 import { SeatPreview } from "./SeatPreview";
@@ -53,7 +54,7 @@ export function Hall({ film, seats, marks, pending, hold, focusSeat, restoring, 
             <Legend owned={marks.size > 0} />
           </div>
           <p className="hold-hint">{hold ? tr("При смене места время брони сохранится.") : tr("Нажмите на свободное кресло, чтобы занять его на 10 минут.")}</p>
-          {offline && <p className="map-alert" role="alert">{ANDROID_APP ? tr("Нет связи с залом. Подключите телефон к той же сети Wi-Fi, что и Mac. Пробуем снова…") : tr("Потеряна связь с залом. Обновляем данные…")}</p>}
+          {offline && <p className="map-alert" role="alert">{ANDROID_APP && !cinemaSite ? tr("Нет связи с залом. Подключите телефон к той же сети Wi-Fi, что и Mac. Пробуем снова…") : tr("Потеряна связь с залом. Обновляем данные…")}</p>}
           {available === 0 && !!seats?.length && <p className="map-alert" role="status">{tr("Свободных мест на этот сеанс нет.")}</p>}
           {seats ? <SeatMap seats={seats} marks={marks} selected={pending || selected} locked={locked} choose={onSelect} />
             : !offline && <p className="map-message" role="status">{tr("Загружаем схему зала…")}</p>}

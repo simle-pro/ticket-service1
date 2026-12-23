@@ -30,7 +30,14 @@
 .film-indicators button:hover::after { background: #fff; }
 .film-indicators button[aria-pressed="true"]::after { width: 26px; margin-inline: 6px; background: var(--accent); }
 .repertoire { padding: clamp(23px, 2.3vw, 37px) 0 55px; }
-.repertoire h2 { font: 500 clamp(22px, 2vw, 30px)/1.24 var(--display); letter-spacing: -.04em; margin: 0 0 23px; }
+.repertoire h2 { font: 500 clamp(22px, 2vw, 30px)/1.24 var(--display); letter-spacing: -.04em; margin: 0; }
+.repertoire-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 20px; }
+.apk-download {
+  display: inline-flex; gap: 8px; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid #ffffff36;
+  color: #f7f7fb; background: #ffffff09; border-radius: 14px; font-size: 14px; font-weight: 500; white-space: nowrap;
+}
+.apk-download svg { color: #ff906d; }
+.apk-download:hover, .apk-download:focus-visible { background: #ffffff17; border-color: #ff906d; }
 .film-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: clamp(16px,1.6vw,26px); }
 .movie { display: block; min-width: 0; color: inherit; border-radius: 17px; animation: enter .55s ease-out backwards; }
 .movie:nth-child(2) { animation-delay: 65ms; }
@@ -89,7 +96,9 @@
   .film-indicators { margin-right: 0; }
   .film-indicators button { min-width: 28px; }
   .repertoire { padding-top: 21px; }
-  .repertoire h2 { margin-bottom: 17px; font-size: 21px; }
+  .repertoire h2 { font-size: clamp(17px, 5vw, 21px); }
+  .repertoire-heading { margin-bottom: 14px; }
+  .apk-download { gap: 5px; padding: 0 10px; font-size: 13px; }
   .film-grid { gap: 22px 14px; }
   .movie-art { aspect-ratio: 1.04; border-radius: 13px; }
   .movie-art .age { top: 9px; left: 9px; font-size: 11px; padding: 2px 6px; }

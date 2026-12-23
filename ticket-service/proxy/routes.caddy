@@ -45,6 +45,17 @@
 		@api path /api/*
 		reverse_proxy @api auth-service:8000
 
+		@android {
+			method GET HEAD
+			path /Parter.apk
+		}
+		handle @android {
+			root * /etc/caddy/downloads
+			header Content-Type application/vnd.android.package-archive
+			header Content-Disposition "attachment; filename=Parter.apk"
+			file_server
+		}
+
 		@front {
 			method GET HEAD
 			path / /favicon.svg /assets/*

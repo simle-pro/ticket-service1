@@ -6,7 +6,7 @@
 
 ## Android
 
-[Установка APK, запуск по Wi-Fi и сборка](docs/ANDROID.md) · [Афиша](docs/cinema/catalog.jpg) · [3D на телефоне](docs/cinema/android-view.jpg)
+[Скачать APK](https://student7.softclub.tj/Parter.apk) · [Установка и сборка](docs/ANDROID.md) · [Афиша](docs/cinema/catalog.jpg) · [3D на телефоне](docs/cinema/android-view.jpg)
 
 ## Запуск
 

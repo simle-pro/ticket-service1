@@ -2,10 +2,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { Catalog } from "./components/Catalog";
 import { PaymentApp } from "./PaymentApp";
 import { ApiError, api } from "./api";
 import { auth, me, type MyBooking } from "./auth";
-import { cinemaDate, getFilm, nextShow, seatLabel } from "./cinema";
+import { cinemaDate, getFilm, nextShow, receiptDateTime, seatLabel } from "./cinema";
 import { tr } from "./i18n";
 import { phrases } from "./locales";
 import { payError, STATUS_LABEL } from "./messages";
@@ -54,6 +55,15 @@ describe("language and winter preferences", () => {
     expect(nextShow(time)).toEqual({ day: "Tomorrow", date: "1 January" });
     expect(STATUS_LABEL.paid).toBe("Paid");
     expect(tr("Профиль {0}", "$&")).toBe("Profile of $&");
+  });
+
+  it("keeps Dushanbe dates and 24-hour time even on WebViews without Tajik locale data", () => {
+    const midnight = "2026-12-31T19:03:05Z";
+    for (const lang of ["tg", "ru", "en"] as const) {
+      setPreferences({ lang });
+      expect(receiptDateTime(midnight)).toBe(lang === "en" ? "01/01/2027, 00:03:05" : "01.01.2027, 00:03:05");
+      expect(receiptDateTime("2026-12-23T13:44:45Z")).toBe(lang === "en" ? "23/12/2026, 18:44:45" : "23.12.2026, 18:44:45");
+    }
   });
 
   it("uses only the fragment for presentation options and leaves a one-use ticket for the exchange", () => {
@@ -106,6 +116,17 @@ describe("display controls", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
+
+  it("offers the same Android download in each catalog language", async () => {
+    await act(async () => root.render(<Catalog />));
+    for (const [lang, title] of [["ru", "Скачать APK"], ["tg", "Боргирии APK"], ["en", "Download APK"]] as const) {
+      act(() => setPreferences({ lang }));
+      const apk = host.querySelector<HTMLAnchorElement>("a[download]");
+      expect(apk?.textContent).toBe(title);
+      expect(apk?.download).toBe("Parter.apk");
+      expect(apk?.href).toBe("https://student7.softclub.tj/Parter.apk");
+    }
+  });
 
   it("switches the payment screen and removes all snow without reloading", async () => {
     await act(async () => root.render(<PaymentApp />));

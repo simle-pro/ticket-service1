@@ -1,4 +1,5 @@
 import { tr } from "../i18n";
+import { ANDROID_APP } from "../cinema";
 import { ChevronDown, Globe2, Snowflake } from "lucide-react";
 import { memo, useLayoutEffect, type CSSProperties } from "react";
 import { languages, setPreferences, usePreferences, type Language } from "../preferences";
@@ -15,7 +16,7 @@ export function DisplayControls() {
       <label className="language-switch">
         <Globe2 size={16} aria-hidden="true" />
         <span aria-hidden="true">{languages[lang].code}</span><ChevronDown size={13} aria-hidden="true" />
-        <select value={lang} aria-label={tr("Язык сайта")} onChange={event => setPreferences({ lang: event.target.value as Language })}>
+        <select value={lang} aria-label={ANDROID_APP ? tr("Язык приложения") : tr("Язык сайта")} onChange={event => setPreferences({ lang: event.target.value as Language })}>
           {Object.entries(languages).map(([id, language]) =>
             <option key={id} value={id} lang={id}>{language.title}</option>)}
         </select>

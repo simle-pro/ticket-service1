@@ -1,28 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:pathData="M28,4 H80 Q104,4 104,28 V80 Q104,104 80,104 H28 Q4,104 4,80 V28 Q4,4 28,4 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="40"
-                android:centerY="21"
-                android:endColor="#0C0D10"
-                android:gradientRadius="96"
-                android:startColor="#2A2A32"
-                android:type="radial" />
-        </aapt:attr>
-    </path>
-    <group
-        android:scaleX="1.5"
-        android:scaleY="1.5"
-        android:translateX="21"
-        android:translateY="25.5">
-        <path
-            android:fillColor="#FF5B2C"
-            android:fillType="evenOdd"
-            android:pathData="M7,4 Q7.6,1 11,1 H16 L7.5,37 H3 Q0,37 1,33 Z M19,1 H32 C40,1 45,7.5 43,15.5 C41,23.5 35,28 27,28 H22 L19.7,37 H10.7 Z M26,8.2 L22.8,21.6 L35,14.8 Z" />
-    </group>
-</vector>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/parter_launcher_background" />
+    <foreground android:drawable="@drawable/parter_launcher_foreground" />
+    <monochrome android:drawable="@drawable/parter_launcher_foreground" />
+</adaptive-icon>

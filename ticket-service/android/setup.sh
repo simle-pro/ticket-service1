@@ -24,9 +24,5 @@ fi
 if [ ! -f .private/device ]; then openssl rand -hex 24 > .private/device; fi
 printf '<resources><string name="installation" translatable="false">%s</string></resources>\n' "$(cat .private/device)" > .private/resources/values/device.xml
 printf 'PARTER_HOST=%s\nPARTER_DEVICE=%s\n' "$host" "$(cat .private/device)" > .private/mobile.env
-if [ ! -f .private/parter.jks ]; then
-    openssl rand -hex 32 > .private/password
-    keytool -genkeypair -keystore .private/parter.jks -storepass:file .private/password -keypass:file .private/password \
-        -alias parter -dname "CN=Parter Cinema" -keyalg RSA -keysize 3072 -validity 10000
-fi
+sh signing.sh
 printf 'Партер · HTTPS %s:8443\n' "$host"
