@@ -45,7 +45,8 @@
 }
 .secondary-page .btn:hover:not(:disabled) { background: #303239; border-color: #474953; }
 .secondary-page .btn:disabled { opacity: .55; cursor: not-allowed; }
-.secondary-page .btn--primary { color: #180904; border-color: transparent; background: var(--orange); }
+.secondary-page .btn--primary { color: #180904; border-color: transparent; background: var(--orange); transition: none; }
+.secondary-page .btn--primary:disabled { background: #2a2b30; color: #b8bac4; opacity: 1; }
 .secondary-page .btn--primary:hover:not(:disabled) { background: #ff734f; border-color: transparent; }
 .secondary-page .btn--small { padding: 7px 14px; min-height: 38px; border-radius: 9px; font-size: .86rem; }
 .secondary-page .btn--danger { background: transparent; color: var(--danger); border-color: #653630; }

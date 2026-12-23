@@ -84,11 +84,12 @@ main.secondary-page { padding: 10px 0 64px; }
 .action-hot, .action-glass {
   border-radius: 13px; padding: 0 24px; min-height: 51px; font-size: 16px; font-weight: 600;
   gap: 10px; justify-content: center; border: 1px solid transparent; color: white; cursor: pointer;
-  transition: background-color .2s, transform .2s, box-shadow .2s;
+  transition: transform .2s, box-shadow .2s;
 }
+/* Change the label and its background together when a seat becomes available. */
 .action-hot { background: var(--accent); color: #160c06; }
 .action-hot:hover:enabled { background: #ff744e; box-shadow: 0 6px 28px #ff572e26; }
-.action-hot:disabled { background: #2a2b30; color: #95959e; cursor: not-allowed; }
+.action-hot:disabled { background: #2a2b30; color: #b8bac4; opacity: 1; cursor: not-allowed; }
 .action-glass { background: #14151880; border-color: #ffffff45; backdrop-filter: blur(12px); }
 .action-glass:hover { background: #ffffff21; }
 .action-hot:active:enabled, .action-glass:active:enabled { transform: scale(.975); }
