@@ -8,13 +8,18 @@ import { CheckoutPage } from "./components/CheckoutPage";
 import { passed, RacePage } from "./components/RacePage";
 import { WalletButton, WalletProvider } from "./components/Wallet";
 import { paymentHref, takeHandoff } from "./sites";
+import { setPreferences } from "./preferences";
 
 const id = "295efcbf-8000-4bee-b77d-260d50ea12bc";
 const code = "0123456789";
 const guest = { token: "guest-test", user: { id: "viewer", username: "Guest", guest: true, role: "buyer" } };
 const card: Wallet = { balance: 500, amount: 100, currency: "TJS", last4: "0123", is_demo: true };
 const held: Booking = { id, seat_id: 7, film_id: 3, status: "held", expires_at: new Date(Date.now() + 299_000).toISOString(), payment_code: code };
-const result = { attempts: 300, reserved: 1, paid: 1, conflicts: 299, errors: 0, duration_ms: 215, seat_id: 1, winner: 213 };
+const result = {
+  attempts: 300, reserved: 1, paid: 1, conflicts: 299, errors: 0, duration_ms: 615, seat_id: 1,
+  seat_sold: true, winner: 213, first_arrival: 213, debits: 1,
+  delays_ms: Array.from({ length: 300 }, (_, i) => i === 212 ? 11 : 17 + i),
+};
 
 describe("guest cinema", () => {
   let root: Root;
@@ -33,6 +38,7 @@ describe("guest cinema", () => {
     act(() => root.unmount());
     host.remove();
     auth.logout();
+    setPreferences({ lang: "ru", winter: true });
     localStorage.clear();
     sessionStorage.clear();
     history.replaceState(null, "", "#/");
@@ -154,9 +160,50 @@ describe("guest cinema", () => {
     expect(race).toHaveBeenCalledOnce();
     expect(host.querySelectorAll(".race-dots i")).toHaveLength(300);
     expect(host.querySelectorAll('[data-winner="true"]')).toHaveLength(1);
-    expect(host.textContent).toContain("215 мс");
+    expect(host.textContent).toContain("615 мс");
+    expect(host.querySelector(".race-arrivals")?.textContent).toContain("№ 213 · 11 мс");
+    expect(host.querySelector(".race-arrivals")?.textContent).toContain("№ 1 · 17 мс");
+    expect(host.querySelector<HTMLButtonElement>(".race-report button")?.disabled).toBe(true);
+    await click(".race-report button");
+    expect(race).toHaveBeenCalledOnce();
     expect(host.textContent).toContain("Победитель № 213");
     expect(passed({ ...result, reserved: 2, paid: 2, conflicts: 298 })).toBe(false);
     expect(passed({ ...result, errors: 1 })).toBe(false);
+    expect(passed({ ...result, seat_sold: false })).toBe(false);
+    expect(passed({ ...result, debits: 2 })).toBe(false);
+    expect(passed({ ...result, first_arrival: 1 })).toBe(false);
+    expect(passed({ ...result, first_arrival: 1, winner: 1 })).toBe(false);
+    expect(passed({ ...result, delays_ms: result.delays_ms.slice(1) })).toBe(false);
+    expect(passed({ ...result, delays_ms: Array(300).fill(12) })).toBe(false);
+    act(() => setPreferences({ lang: "tg" }));
+    act(() => root.render(<RacePage />));
+    expect(host.textContent).toContain("Ғолиб № 213");
+    expect(host.textContent).toContain("Як чипта фурӯхта шуд");
+    act(() => setPreferences({ lang: "en" }));
+    act(() => root.render(<RacePage />));
+    expect(host.textContent).toContain("Winner #213");
+    expect(host.textContent).toContain("One ticket sold");
+    expect(race).toHaveBeenCalledOnce();
+  });
+
+  it("does not report a winner if a later request won or the API is busy", async () => {
+    const race = vi.spyOn(me, "race").mockRejectedValueOnce(new ApiError(0, "offline"))
+      .mockRejectedValueOnce(new ApiError(429, "in progress"));
+    await act(async () => root.render(<RacePage />));
+    await click(".race-report button");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("Не удалось");
+    await click(".race-report button");
+    expect(race).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("уже идёт");
+    expect(host.querySelector(".race-ok")).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>(".race-report button")?.disabled).toBe(true);
+  });
+
+  it("does not paint a green winner if the first arrival failed to get the seat", async () => {
+    vi.spyOn(me, "race").mockResolvedValue({ ...result, winner: 1 });
+    await act(async () => root.render(<RacePage />));
+    await click(".race-report button");
+    expect(host.querySelector(".race-issue")).not.toBeNull();
+    expect(host.querySelector('[data-winner="true"]')).toBeNull();
   });
 });

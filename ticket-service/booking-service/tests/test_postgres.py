@@ -1,6 +1,7 @@
 import asyncio
 import os
 from collections import Counter
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
@@ -11,7 +12,7 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.infrastructure.postgres import initialize
+from app.infrastructure.postgres import PostgresTransactions, initialize
 from app.main import create_app
 
 pytestmark = pytest.mark.postgres
@@ -196,8 +197,8 @@ async def test_concurrent_buyers_and_unique_index(hall):
     async def buy():
         return (await hall.client.post("/bookings", json={"seat_id": 1})).status_code
 
-    codes = await asyncio.gather(*(buy() for _ in range(100)))
-    assert Counter(codes) == {201: 1, 409: 99}
+    codes = await asyncio.gather(*(buy() for _ in range(300)))
+    assert Counter(codes) == {201: 1, 409: 299}
     with pytest.raises(asyncpg.UniqueViolationError):
         await hall.pool.execute(
             """INSERT INTO bookings(id, seat_id, status, is_active, created_at, expires_at)
@@ -553,10 +554,22 @@ async def test_race_is_authenticated_isolated_and_rate_limited(hall):
     )
     assert sorted(res.status_code for res in responses) == [200, 429]
     result = next(res.json() for res in responses if res.status_code == 200)
-    assert 1 <= result.pop("winner") <= 300
+    delays = result.pop("delays_ms")
+    assert len(delays) == len(set(delays)) == 300 and min(delays) > 0
+    winner = result.pop("winner")
+    assert winner == result.pop("first_arrival") == delays.index(min(delays)) + 1
+    cards = await hall.pool.fetch("SELECT * FROM booking_race.buyers ORDER BY id")
+    assert [card["delay_ms"] for card in cards] == delays
+    assert Counter(card["balance"] for card in cards) == {400: 1, 500: 299}
+    assert cards[winner - 1]["booking_id"] == await hall.pool.fetchval(
+        "SELECT id FROM booking_race.bookings WHERE status='paid' AND paid_payment_id=$1",
+        f"race-{winner}",
+    )
     assert 0 < result.pop("duration_ms") < 10000
     assert result == {
         "attempts": 300,
+        "seat_sold": True,
+        "debits": 1,
         "reserved": 1,
         "paid": 1,
         "conflicts": 299,
@@ -568,6 +581,31 @@ async def test_race_is_authenticated_isolated_and_rate_limited(hall):
     assert await hall.status(held["id"]) == "held"
     assert await hall.seat() == "held"
     assert len(hall.payments.calls) == calls
+
+
+async def test_first_arrival_survives_slow_database_connection(hall, monkeypatch):
+    original = PostgresTransactions.__call__
+    first = True
+
+    @asynccontextmanager
+    async def delayed(self, *, exclusive=False):
+        nonlocal first
+        if first:
+            first = False
+            # Other buyers reach the service while the first connection opens.
+            await asyncio.sleep(0.12)
+        async with original(self, exclusive=exclusive) as repo:
+            yield repo
+
+    monkeypatch.setattr(PostgresTransactions, "__call__", delayed)
+    await hall.pool.execute("UPDATE booking_race.settings SET last_race_at = NULL")
+    response = await hall.client.post("/internal/race", headers=TOKEN)
+    assert response.status_code == 200
+    data = response.json()
+    delays = data["delays_ms"]
+    assert data["winner"] == data["first_arrival"] == delays.index(min(delays)) + 1
+    assert data["paid"] == data["debits"] == data["reserved"] == 1
+    assert data["attempts"] == 300 and data["conflicts"] == 299 and data["errors"] == 0
 
 
 async def test_change_seat_is_atomic_and_keeps_first_deadline(hall: Hall) -> None:

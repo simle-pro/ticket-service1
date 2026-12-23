@@ -65,6 +65,14 @@ async def initialize(pool: asyncpg.Pool, hold_seconds: int) -> None:
         await conn.execute("""
             ALTER TABLE settings ADD COLUMN IF NOT EXISTS last_race_at timestamptz;
             INSERT INTO settings (hold_seconds) VALUES (600) ON CONFLICT DO NOTHING;
+            CREATE TABLE IF NOT EXISTS booking_race.buyers (
+                id integer PRIMARY KEY CHECK (id BETWEEN 1 AND 300),
+                delay_ms integer NOT NULL UNIQUE CHECK (delay_ms > 0),
+                balance integer NOT NULL DEFAULT 500,
+                booking_id uuid UNIQUE REFERENCES booking_race.bookings(id),
+                CHECK ((balance = 500 AND booking_id IS NULL)
+                    OR (balance = 400 AND booking_id IS NOT NULL))
+            );
         """)
 
 

@@ -36,6 +36,7 @@ public final class CheckoutInstrumentation extends Instrumentation {
     private UiAutomation ui;
     private String lang;
     private boolean print;
+    private boolean runRace;
     private int index;
     private String stage = "launch";
 
@@ -43,6 +44,7 @@ public final class CheckoutInstrumentation extends Instrumentation {
         super.onCreate(args);
         lang = args.getString("lang", "ru");
         print = "yes".equals(args.getString("print"));
+        runRace = "race".equals(args.getString("scenario"));
         start();
     }
 
@@ -58,8 +60,9 @@ public final class CheckoutInstrumentation extends Instrumentation {
             Activity screen = startActivitySync(intent);
             runOnMainSync(() -> web = findWeb(screen.getWindow().getDecorView()));
             check(web != null, "no WebView");
-            checkout();
-            result.putString("stream", "\nPASS " + lang + " Android checkout\n");
+            if (runRace) race();
+            else checkout();
+            result.putString("stream", "\nPASS " + lang + (runRace ? " Android race\n" : " Android checkout\n"));
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             StackTraceElement[] trace = error.getStackTrace();
@@ -205,6 +208,61 @@ public final class CheckoutInstrumentation extends Instrumentation {
 
     private void label(String selector, String expected) throws Exception {
         until("$(" + JSONObject.quote(selector) + ")?.textContent.trim() === " + JSONObject.quote(expected));
+    }
+
+    private void race() throws Exception {
+        step("Open 300 buyers from catalog");
+        visible("a.movie");
+        int initial = balance();
+        tap(".language-switch select");
+        nativeButton(local("Русский", "Тоҷикӣ", "English"));
+        label("#now-showing", local("Сейчас в кино", "Ҳоло дар кино", "Now showing"));
+        layout("7");
+        visible(".race-link");
+        until("$('.race-link').textContent.includes('300')");
+        shot("race-catalog");
+        tap(".race-link");
+        label(".race-page h1", local("300 покупателей, одно место", "300 харидор, як ҷой", "300 buyers, one seat"));
+        label(".race-report button", local("Запустить проверку", "Оғози санҷиш", "Run test"));
+        layout("7");
+        until("document.querySelectorAll('.race-dots i').length === 300");
+        check(Boolean.TRUE.equals(js("!$('.race-ok,.race-issue,.race-report dl')")), "stale result before run");
+        center(".race-panel");
+        shot("race-start");
+
+        step("Submit a single race and compare all 300 participants");
+        tap(".race-report button");
+        until("$('.race-ok,.race-issue,.race-report [role=alert]')");
+        check(Boolean.TRUE.equals(js("!!$('.race-ok') && !$('.race-issue,.race-report [role=alert]')")), "unsuccessful race");
+        label(".race-ok", local("Продан один билет", "Як чипта фурӯхта шуд", "One ticket sold"));
+        layout("7");
+        JSONArray counts = (JSONArray) js("Array.from(document.querySelectorAll('.race-report dd'),d=>parseInt(d.textContent,10))");
+        check(counts.length() == 7 && counts.getInt(0) == 300 && counts.getInt(1) == 1 && counts.getInt(2) == 1
+            && counts.getInt(3) == 1 && counts.getInt(4) == 299 && counts.getInt(5) == 0, "not exactly one charge and 299 conflicts");
+        check(counts.getInt(6) > 0 && counts.getInt(6) < 10000, "invalid race duration");
+        until("document.querySelectorAll('.race-dots i[data-winner=true]').length === 1");
+        int winner = ((Number)js("Array.from(document.querySelectorAll('.race-dots i')).findIndex(el=>el.dataset.winner==='true')+1")).intValue();
+        label(".race-key span:last-child", local("Победитель № ", "Ғолиб № ", "Winner #") + winner);
+        JSONArray times = (JSONArray) js("Array.from(document.querySelectorAll('.race-arrivals strong'), e=>e.textContent.match(/[0-9]+/g).map(Number))");
+        check(times.length() == 2 && times.getJSONArray(0).getInt(0) == winner, "winner does not match first arrival");
+        int first = times.getJSONArray(0).getInt(1);
+        int second = times.getJSONArray(1).getInt(1);
+        check(first > 0 && first < second && winner != times.getJSONArray(1).getInt(0), "arrival ordering");
+        check(Boolean.TRUE.equals(js("$('.race-report button').disabled")), "unprotected repeated tap");
+        step("winner=" + winner + " first_ms=" + first + " next_ms=" + second + " counts=" + counts);
+        center(".race-panel");
+        shot("race-result");
+        check(initial == balance(), "guest balance changed");
+        step("Wait for retry and verify the catalog wallet");
+        label(".race-report button", local("Проверить снова", "Такрори санҷиш", "Test again"));
+        visible(".race-report button:enabled");
+        center(".race-report");
+        shot("race-report");
+        tap(".race-page .back-link");
+        visible("a.movie");
+        layout("7");
+        check(initial == balance(), "unexpected debit");
+        step("complete");
     }
 
     private void checkout() throws Exception {

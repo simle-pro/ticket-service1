@@ -35,6 +35,10 @@ export interface RaceResult {
   duration_ms: number;
   winner: number | null;
   seat_id: number;
+  seat_sold: boolean;
+  debits: number;
+  first_arrival: number;
+  delays_ms: number[];
 }
 
 export interface Booking {
