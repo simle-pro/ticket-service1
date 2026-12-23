@@ -1,7 +1,8 @@
+import { tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Eye } from "lucide-react";
-import { ANDROID_APP, PRICE, type Film } from "../cinema";
-import type { Seat } from "../api";
+import { ANDROID_APP, ticketPrice, type Film } from "../cinema";
+import type { Booking, Seat } from "../api";
 import { Reservation } from "./Reservation";
 import { Legend, SeatMap, type SeatMark } from "./SeatMap";
 import { SeatPreview } from "./SeatPreview";
@@ -14,45 +15,28 @@ interface Props {
   seats: Seat[] | null;
   marks: Map<number, SeatMark>;
   pending: number | null;
-  onPick: (id: number) => void;
-  selected: number | null;
+  hold: Booking | null;
+  focusSeat?: number;
+  restoring?: boolean;
   onSelect: (id: number | null) => void;
+  onContinue: () => void;
   offline: boolean;
 }
 
-export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, offline }: Props) {
+export function Hall({ film, seats, marks, pending, hold, focusSeat, restoring, onSelect, onContinue, offline }: Props) {
   const [preview, setPreview] = useState(false);
-  const [lost, setLost] = useState(false);
-  const resume = useRef(selected !== null);
-  const locked = pending !== null;
+  const resume = useRef(!!focusSeat || !!restoring || !!hold);
+  const locked = pending !== null || !!restoring || offline;
+  const selected = hold?.seat_id ?? null;
   const available = seats?.filter(seat => seat.status === "free").length;
-  const canPreview = seats && seats.length > 0 && seats.length <= 150 && !locked;
-  const choice = seats?.find(seat => seat.id === selected && seat.status === "free")?.id ?? null;
+  const canPreview = seats && seats.length > 0 && seats.length <= 150;
+  const openView = canPreview ? () => setPreview(true) : null;
 
   useEffect(() => {
     if (!resume.current || !seats) return;
     resume.current = false;
-    document.getElementById("choose-seat")?.scrollIntoView();
+    document.getElementById("choose-seat")?.scrollIntoView?.();
   }, [seats]);
-
-  useEffect(() => {
-    if (seats && selected && !choice && !locked) {
-      onSelect(null);
-      setLost(true);
-    }
-  }, [seats, selected, choice, locked, onSelect]);
-
-  function select(id: number | null) {
-    setLost(false);
-    onSelect(id);
-  }
-
-  function choose(id: number) {
-    if (marks.has(id)) onPick(id);
-    else select(id === selected ? null : id);
-  }
-
-  const openView = canPreview ? () => setPreview(true) : null;
 
   return (
     <>
@@ -61,24 +45,27 @@ export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, 
         <div className="plan">
           <div className="plan-head">
             <div className="map-title">
-              <h2 id="seat-heading">Выбор места</h2>
-              {choice && openView
-                ? <button className="seat-view" type="button" onClick={openView}><Eye size={17} />Вид с места</button>
-                : <span>{PRICE}</span>}
+              <h2 id="seat-heading">{tr("Выбор места")}</h2>
+              {selected && openView
+                ? <button className="seat-view" type="button" onClick={openView}><Eye size={17} />{tr("Вид с места")}</button>
+                : <span>{ticketPrice()}</span>}
             </div>
             <Legend owned={marks.size > 0} />
           </div>
-          {offline && <p className="map-alert" role="alert">{ANDROID_APP ? "Нет связи с залом. Подключите телефон к той же сети Wi-Fi, что и Mac. Пробуем снова…" : "Потеряна связь с залом. Обновляем данные…"}</p>}
-          {lost && <p className="map-alert" role="status">Это кресло уже заняли. Выберите другое.</p>}
-          {available === 0 && !!seats?.length && <p className="map-alert" role="status">Свободных мест на этот сеанс нет.</p>}
-          {seats ? <SeatMap seats={seats} marks={marks} selected={choice} locked={locked} choose={choose} />
-            : !offline && <p className="map-message" role="status">Загружаем схему зала…</p>}
-          {!!seats?.length && <p className="map-total">Свободно {available} из {seats.length}</p>}
+          <p className="hold-hint">{hold ? tr("При смене места время брони сохранится.") : tr("Нажмите на свободное кресло, чтобы занять его на 10 минут.")}</p>
+          {offline && <p className="map-alert" role="alert">{ANDROID_APP ? tr("Нет связи с залом. Подключите телефон к той же сети Wi-Fi, что и Mac. Пробуем снова…") : tr("Потеряна связь с залом. Обновляем данные…")}</p>}
+          {available === 0 && !!seats?.length && <p className="map-alert" role="status">{tr("Свободных мест на этот сеанс нет.")}</p>}
+          {seats ? <SeatMap seats={seats} marks={marks} selected={pending || selected} locked={locked} choose={onSelect} />
+            : !offline && <p className="map-message" role="status">{tr("Загружаем схему зала…")}</p>}
+          {!!seats?.length && <p className="map-total">{tr("Свободно {0} из {1}", available, seats.length)}</p>}
         </div>
-        <Reservation film={film} openView={openView} selected={choice} pending={locked} offline={offline}
-          clear={() => select(null)} reserve={() => { if (choice) onPick(choice); }} />
+        <Reservation film={film} openView={openView} hold={hold} pending={pending}
+          offline={offline} clear={() => onSelect(null)} reserve={onContinue} />
       </section>
-      {preview && canPreview && <SeatPreview hall={film.hall} poster={film.poster} seats={seats} selected={choice} onClose={() => setPreview(false)} onSelect={select} />}
+      {preview && canPreview && <SeatPreview hall={film.hall} poster={film.poster}
+        seats={seats.map(s => s.id === selected ? { ...s, status: "free" } : s)}
+        selected={selected} hold={hold} locked={locked}
+        onClose={() => setPreview(false)} onSelect={onSelect} />}
     </>
   );
 }

@@ -243,14 +243,14 @@
 .secondary-page .chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 9px; border: 1px solid #34363c; background: transparent; font-size: .82rem; cursor: pointer; }
 .secondary-page .chip[aria-pressed="true"] { background: #ff572e19; border-color: #ff572e88; color: var(--hot); }
 .secondary-page .chip:hover { border-color: var(--hot); }
-.secondary-page .table-scroll { max-width: 100%; overflow-x: auto; scrollbar-color: #4d4f58 #121318; }
+.secondary-page .table-scroll { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-color: #4d4f58 #121318; }
 .secondary-page table.data { width: 100%; border-collapse: collapse; font-size: .87rem; }
 .secondary-page table.data th, .secondary-page table.data td { padding: 13px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .secondary-page table.data th { background: #1c1e24; color: var(--muted); font-weight: 500; font-size: .81rem; }
 .secondary-page table.data td.num { font: 500 .9rem var(--display); color: var(--ink); }
 .secondary-page table.data tbody tr:hover { background: #ffffff04; }
 .secondary-page table.data code { color: #b9bcc7; font-size: .82rem; }
-.secondary-page table.data select { min-height: 37px; padding: 0 8px; font-size: .85rem; }
+.secondary-page table.data select { min-width: 9.5rem; width: auto; min-height: 37px; padding: 0 8px; font-size: .85rem; }
 .secondary-page .row--muted td { opacity: .75; }
 @media (max-width: 1000px) {
   .secondary-page .admin-grid { grid-template-columns: 320px minmax(0, 1fr); }

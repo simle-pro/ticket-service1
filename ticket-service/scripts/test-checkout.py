@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import json
 import re
 import time
@@ -43,7 +44,9 @@ def main():
     call(8, "/api/admin/overview", token, expected=(404,))
     call(7, "/internal/bookings", expected=(404,))
     seats = call(7, "/seats?film_id=4")
-    seat = next(x["id"] for x in reversed(seats) if x["status"] == "free")
+    free = [x["id"] for x in reversed(seats) if x["status"] == "free"]
+    assert len(free) >= 2, "Two free seats are required to test changing a selection"
+    seat, target = free[:2]
     result = call(7, "/api/race", token, {}, expected=(200, 429))
     if result == 429:
         time.sleep(11)
@@ -55,6 +58,21 @@ def main():
     booking = call(7, "/api/bookings", token, data, expected=(201,))
     base = "/api/bookings/" + booking["id"]
     try:
+        source = call(7, base, token)
+        created, deadline = (datetime.fromisoformat(source[field].replace("Z", "+00:00"))
+                             for field in ("created_at", "expires_at"))
+        assert (deadline - created).total_seconds() == 600
+        old = base
+        changed = call(7, "/api/bookings", token, {"seat_id": target, "film_id": 4, "replace_id": booking["id"]}, (201,))
+        base = "/api/bookings/" + changed["id"]
+        assert changed["expires_at"] == booking["expires_at"] and changed["payment_code"] != booking["payment_code"]
+        previous = call(7, old, token)
+        assert previous["status"] == "cancelled" and not previous.get("payment_code")
+        call(7, base + "/release", token, {})
+        assert call(7, base, token)["status"] == "cancelled"
+        print("600-second hold, atomic move without extending, old code retired, release OK")
+        booking = call(7, "/api/bookings", token, data, expected=(201,))
+        base = "/api/bookings/" + booking["id"]
         code = booking["payment_code"]
         assert re.fullmatch("[0-9]{10}", code)
         call(7, "/api/bookings", token, data, expected=(409,))
@@ -76,6 +94,7 @@ def main():
                 break
             time.sleep(0.5)
         assert ticket["status"] == "paid"
+        call(7, base + "/release", token, {}, expected=(409,))
         receipt = ticket["receipt"]
         assert receipt["amount"] == wallet["amount"] and receipt["last4"] == wallet["last4"]
         assert call(7, base, token)["receipt"] == receipt
@@ -84,7 +103,8 @@ def main():
         assert call(7, "/api/wallet", token)["balance"] == start + 125 - receipt["amount"]
         print("One debit for three concurrent attempts and persistent receipt on both hosts OK")
     finally:
-        call(7, base + "/cancel", token, {})
+        if call(7, base, token)["status"] in ("held", "paid"):
+            call(7, base + "/cancel", token, {})
     assert call(7, "/api/wallet", token)["balance"] == start + 125
     print("Demo refund and cancellation OK")
 

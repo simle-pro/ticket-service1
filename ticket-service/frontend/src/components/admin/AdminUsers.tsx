@@ -1,3 +1,4 @@
+import { tr, translateDetail } from "../../i18n";
 import { useEffect, useState } from "react";
 import { ApiError } from "../../api";
 import { admin, type AdminUser, type Role } from "../../auth";
@@ -19,7 +20,7 @@ export function AdminUsers({ myId }: { myId: string }) {
       setLocal((m) => ({ ...m, [u.id]: { ...u, ...updated } }));
       setMessage({ ok: true, text: done });
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof ApiError ? err.detail : "Не получилось" });
+      setMessage({ ok: false, text: err instanceof ApiError ? translateDetail(err.detail) : tr("Не получилось") });
     } finally {
       setBusy(null);
     }
@@ -31,18 +32,18 @@ export function AdminUsers({ myId }: { myId: string }) {
       rows={rows}
       error={error}
       at={at}
-      empty="Пользователей нет."
+      empty={tr("Пользователей нет.")}
       toolbar={message && <p className={message.ok ? "form-ok" : "form-error"} role="status">{message.text}</p>}
     >
       <table className="data">
         <thead>
           <tr>
-            <th scope="col">Логин</th>
-            <th scope="col">Роль</th>
-            <th scope="col">Доступ</th>
-            <th scope="col">Броней</th>
-            <th scope="col">Зарегистрирован</th>
-            <th scope="col"><span className="visually-hidden">Действия</span></th>
+            <th scope="col">{tr("Логин")}</th>
+            <th scope="col">{tr("Роль")}</th>
+            <th scope="col">{tr("Доступ")}</th>
+            <th scope="col">{tr("Броней")}</th>
+            <th scope="col">{tr("Зарегистрирован")}</th>
+            <th scope="col"><span className="visually-hidden">{tr("Действия")}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -52,20 +53,20 @@ export function AdminUsers({ myId }: { myId: string }) {
               <tr key={u.id} className={u.blocked ? "row--muted" : undefined}>
                 <td>
                   {u.username}
-                  {self && <span className="muted small"> (вы)</span>}
+                  {self && <span className="muted small"> {tr("(вы)")}</span>}
                 </td>
                 <td>
                   <select
-                    aria-label={`Роль ${u.username}`}
+                    aria-label={tr("Роль {0}", u.username)}
                     value={u.role}
                     disabled={self || busy === u.id}
-                    onChange={(e) => change(u, { role: e.target.value as Role }, `${u.username}: роль «${e.target.value === "admin" ? "админ" : "покупатель"}»`)}
+                    onChange={(e) => change(u, { role: e.target.value as Role }, tr("{0}: роль «{1}»", u.username, e.target.value === "admin" ? tr("админ") : tr("покупатель")))}
                   >
-                    <option value="buyer">Покупатель</option>
-                    <option value="admin">Админ</option>
+                    <option value="buyer">{tr("Покупатель")}</option>
+                    <option value="admin">{tr("Админ")}</option>
                   </select>
                 </td>
-                <td>{u.blocked ? <span className="badge badge--expired">Заблокирован</span> : <span className="badge badge--paid">Активен</span>}</td>
+                <td>{u.blocked ? <span className="badge badge--expired">{tr("Заблокирован")}</span> : <span className="badge badge--paid">{tr("Активен")}</span>}</td>
                 <td className="num">{u.bookings}</td>
                 <td>{when(u.created_at)}</td>
                 <td>
@@ -74,9 +75,9 @@ export function AdminUsers({ myId }: { myId: string }) {
                       type="button"
                       className="btn btn--small"
                       disabled={busy === u.id}
-                      onClick={() => change(u, { blocked: !u.blocked }, u.blocked ? `${u.username} разблокирован` : `${u.username} заблокирован`)}
+                      onClick={() => change(u, { blocked: !u.blocked }, u.blocked ? tr("{0} разблокирован", u.username) : tr("{0} заблокирован", u.username))}
                     >
-                      {u.blocked ? "Разблокировать" : "Заблокировать"}
+                      {u.blocked ? tr("Разблокировать") : tr("Заблокировать")}
                     </button>
                   )}
                 </td>

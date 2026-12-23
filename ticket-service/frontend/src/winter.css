@@ -1,0 +1,166 @@
+/* Display preferences stay available in either theme, including during payment. */
+.display-controls, .language-switch, .snow-switch { display: flex; align-items: center; justify-content: center; }
+.display-controls { gap: 8px; flex: none; }
+.cinema-header .snow-switch, .language-switch {
+  border-radius: 24px; cursor: pointer; background: transparent; color: #d8dbe1;
+  border: 1px solid #ffffff29; height: 41px; transition: color .2s, background .2s;
+}
+.cinema-header .snow-switch { padding: 0; width: 41px; }
+.language-switch { position: relative; font-size: 13px; gap: 6px; padding: 0 11px; font-weight: 600; }
+.language-switch select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
+  font: 16px "Golos Text", system-ui, sans-serif; cursor: pointer; appearance: none;
+}
+.language-switch:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cinema-header .snow-switch[aria-pressed="true"] { background: #183751; color: #ade6ff; border-color: #77d0ff5e; }
+.cinema-header .snow-switch:hover, .language-switch:hover { color: #fff; background: #ffffff1f; }
+.header-inner { gap: clamp(20px, 3.4vw, 59px); }
+.header-inner .member-side { gap: clamp(11px, 1.24vw, 20px); }
+.header-inner nav { gap: clamp(16px, 1.8vw, 34px); }
+.header-inner .signout { margin-left: -6px; }
+.cinema-header .wallet-button span { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; }
+.film-copy h1 { overflow-wrap: anywhere; }
+html:lang(tg) .film-copy h1 { letter-spacing: -.02em; }
+html:lang(tg) .film-actions { gap: 12px; }
+html:lang(tg) .map-key { flex-wrap: wrap; row-gap: 6px; }
+
+/* A cold blue surround and warm lights frame the original posters. */
+html.winter { --paper: #080f1d; --surface: #111d30; --line: #28384e; --muted: #b1bfd1; }
+.winter body { background: radial-gradient(ellipse at 90% 40%, #11294370, transparent 65%), var(--paper); }
+.winter .cinema-header { background: #091424; border-color: #89c6fd24; }
+.winter .wordmark { position: relative; }
+.winter .wordmark::before {
+  content: ""; position: absolute; top: -11px; left: -5px; width: 29px; height: 23px; pointer-events: none;
+  background: url("./assets/winter-hat.svg") center / contain no-repeat; transform: rotate(-16deg);
+}
+.winter .wallet-button { background: #16283b; border-color: #659ec842; }
+.winter .feature::after {
+  background: linear-gradient(0deg, var(--paper), #09122496 10%, transparent 37%),
+    linear-gradient(90deg, #071427ed, #081427b0 24%, #09152655 42%, transparent 66%);
+}
+.winter .scenery i { display: none; }
+.winter .feature::before {
+  content: ""; position: absolute; top: 0; right: 0; width: min(46%, 730px); aspect-ratio: 650/105;
+  background: url("./assets/winter-lights.svg") right top / 100% auto no-repeat; pointer-events: none;
+}
+.winter .billboard .film-copy { padding-block: 31px 38px; }
+.holiday-greeting {
+  color: #b2e4ff; font-size: 13px; font-weight: 600; line-height: 1.4; text-transform: uppercase;
+  display: flex; align-items: center; gap: 8px; letter-spacing: .12em; margin-bottom: 15px;
+  text-shadow: 0 2px 8px #041225;
+}
+.holiday-greeting::after { content: ""; display: block; width: 50px; height: 1px; background: linear-gradient(90deg,#8acfeeaa,transparent); }
+.winter .movie-art { box-shadow: inset 0 0 0 1px #afe6ff2e; }
+.winter .reservation, .winter .checkout-body, .winter .mobile-reserve { background-color: var(--surface); }
+.winter .mobile-reserve { border-color: #ffffff24; }
+.winter .wallet-button svg, .winter .hold-clock { color: #ffa781; }
+.snowfall {
+  position: fixed; inset: 0; overflow: hidden; pointer-events: none; user-select: none; z-index: 1;
+  color: #e0f5ff; contain: strict;
+  mask-image: linear-gradient(to right,#000a, #0007 33%, #000 68%, #000e);
+}
+.snowfall i {
+  position: absolute; top: 0; width: var(--size); height: var(--size); display: block;
+  opacity: var(--alpha); animation: snowfall linear infinite;
+}
+.snowfall i:empty { border-radius: 100%; background: currentColor; box-shadow: 0 0 4px #cbf0ff8c; }
+.snowfall svg { display: block; }
+.snowfall:has(~ .secondary-page) { mask-image: linear-gradient(to right, #000b, #0001 22%, #0001 78%, #000b); }
+body:has(dialog[open]) .snowfall i { animation-play-state: paused; }
+@keyframes snowfall {
+  0% { transform: translate3d(0, -25px, 0) rotate(0deg); }
+  38% { transform: translate3d(var(--drift), 38vh, 0) rotate(85deg); }
+  72% { transform: translate3d(0, 72vh, 0) rotate(175deg); }
+  100% { transform: translate3d(var(--drift), calc(100vh + 25px), 0) rotate(250deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snowfall i { animation: none !important; top: var(--y); }
+  .billboard .scenery img, .film-copy > *, .movie, .sunlight { animation: none !important; }
+}
+@media print {
+  .snowfall, .display-controls, .holiday-greeting, .winter .feature::before, .winter .wordmark::before { display: none !important; }
+}
+
+/* Keep the card, timer and preferences reachable on narrow screens. */
+@media (max-width: 1260px) {
+  .cinema-header .header-inner { gap: 22px; }
+  .cinema-header:has(.signout) .member-btn span { display: none; }
+  .cinema-header:has(.signout) .member-btn { padding-inline: 10px; }
+}
+@media (max-width: 1110px) {
+  .header-inner .language-switch > svg:first-child { display: none; }
+  .cinema-header nav a:not(.hall-link) span { display: none; }
+  .cinema-header nav svg { display: block; }
+  .cinema-header .header-inner { width: 93%; }
+}
+@media (max-width: 940px) {
+  .cinema-header .wordmark { font-size: 19px; gap: 6px; }
+  .cinema-header .wordmark img { width: 30px; }
+  .cinema-header:has(.signout) .hall-link { display: none; }
+  .cinema-header .header-inner, .cinema-header nav { gap: 16px; }
+  .cinema-header .member-side, .cinema-header .display-controls { gap: 8px; }
+  .cinema-header:has(.signout) .wallet-button > span { display: none; }
+}
+@media (max-width: 760px) {
+  .cinema-header .header-inner { height: auto; min-height: 62px; gap: 0; flex-wrap: wrap; position: relative; }
+  .cinema-header .wordmark { font-size: 17px; height: 60px; }
+  .winter .wordmark::before { top: 6px; left: -4px; width: 24px; height: 20px; }
+  .cinema-header .member-side { margin-left: auto; }
+  .cinema-header .snow-switch, .cinema-header .language-switch { height: 37px; }
+  .cinema-header .snow-switch { width: 37px; }
+  .cinema-header .language-switch { font-size: 12px; gap: 3px; padding-inline: 9px; }
+  .cinema-header nav { order: 3; height: 41px; width: 100%; margin-left: 0; gap: clamp(12px, 4vw, 22px); }
+  .cinema-header nav a { font-size: 13px; gap: 5px; }
+  .cinema-header nav .hall-link, .cinema-header nav a:not(.hall-link) span { display: flex; }
+  .cinema-header nav svg { width: 17px; }
+  .cinema-header .member-side .hold-clock { position: absolute; bottom: 0; right: 0; height: 41px; font-size: 14px; }
+  .cinema-header:has(.signout) nav a:not(.hall-link) span { display: none; }
+  .cinema-header:has(.signout) .member-side .hold-clock { display: flex; }
+  .cinema-header:has(.signout) .member-side .member-btn { padding: 0; width: 30px; justify-content: center; border: none; }
+  .language-switch, .snow-switch, .wallet-button { touch-action: manipulation; }
+}
+@media (max-width: 660px) {
+  .cinema-header:has(nav) .header-inner .wordmark, .cinema-header:has(.hold-clock) .header-inner .wordmark { gap: 6px; font-size: 17px; }
+  .cinema-header .display-controls { gap: 5px; }
+  .cinema-header .wallet-button { gap: 5px; padding-inline: 8px; font-size: .78rem; }
+  .cinema-header .wallet-button span { max-width: 11ch; }
+  .cinema-header .wallet-button svg:first-child { display: none; }
+  .winter .feature::after {
+    background: linear-gradient(0deg,var(--paper) 0%,#080f1df2 16%,#091223bd 43%,#08132736 63%,transparent 78%),
+      linear-gradient(90deg,#061020cf, #08142942 59%, transparent 80%);
+  }
+  .winter .feature::before { width: 80%; right: -17%; }
+  .winter .billboard .film-copy { padding-block: 85px 41px; }
+  .winter .billboard { min-height: clamp(410px, 111vw, 480px); }
+  .holiday-greeting { font-size: 11px; letter-spacing: .1em; margin-bottom: 11px; }
+  .snowfall i:nth-child(even) { display: none; }
+  .snowfall:has(~ .secondary-page) { opacity: .6; }
+  .map-key { flex-wrap: wrap; row-gap: 7px; }
+  .show-details { gap: 7px 15px; }
+  .film-bits { flex-wrap: wrap; gap: 7px; }
+  .film-actions { flex-wrap: wrap; }
+  .mobile-reserve { gap: 6px; padding-inline: 3%; }
+  .mobile-reserve .action-hot { font-size: 13px; padding-inline: 12px; text-align: center; line-height: 1.2; white-space: normal; }
+  .mobile-reserve > div { font-size: 13px; }
+}
+@media (max-width: 446px) {
+  .cinema-header:has(.signout) .header-inner .wordmark { gap: 0; font-size: 0; }
+  .cinema-header:has(.hold-clock) nav .hall-link { display: none; }
+  .cinema-header nav { gap: 14px; }
+  html:lang(tg) .cinema-header nav a, .cinema-header .race-link { font-size: 12px; }
+  .film-actions button { padding-inline: 9px; gap: 6px; font-size: 14px; }
+  .film-actions button svg { width: 18px; }
+  .mobile-reserve .seat-clock svg { display: none; }
+}
+@media (max-width: 389px) {
+  .cinema-header .header-inner .wordmark, .cinema-header:has(nav) .header-inner .wordmark, .cinema-header:has(.hold-clock) .header-inner .wordmark { gap: 0; font-size: 0; }
+  .cinema-header nav .hall-link { display: none; }
+  .cinema-header nav { gap: 10px; }
+  .cinema-header .wallet-button { max-width: 130px; }
+  .mobile-reserve .action-hot { font-size: 12px; padding-inline: 8px; }
+  .mobile-reserve > div > span, .mobile-reserve .seat-clock { font-size: 12px; }
+  .mobile-reserve > div { font-size: 12px; }
+  .mobile-reserve > div > span { gap: 5px; }
+  html:lang(tg) .film-actions button { font-size: 13px; padding-inline: 6px; }
+  html:lang(tg) .film-actions button svg { display: none; }
+}

@@ -1,8 +1,10 @@
+import { tr } from "../i18n";
+import { locale } from "../preferences";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock3, Copy, CreditCard, Printer, RotateCcw, TimerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, formatClock, secondsLeft, type Booking, type Receipt } from "../api";
 import { me, type MyBooking } from "../auth";
-import { getFilm, nextShow, placeNumber, rowNumber, PRICE } from "../cinema";
+import { cinemaTime, getFilm, nextShow, placeNumber, rowNumber, ticketPrice } from "../cinema";
 import { usePoll, useTick } from "../hooks";
 import { payError, refundUntil } from "../messages";
 import { filmHref, go, paying } from "../route";
@@ -41,7 +43,7 @@ function CopyCode({ code, id }: { code: string; id: string }) {
       field.current?.focus();
       field.current?.select();
       if (!document.execCommand?.("copy")) {
-        setError("Выделите и скопируйте код вручную.");
+        setError(tr("Выделите и скопируйте код вручную."));
         return;
       }
     }
@@ -56,21 +58,21 @@ function CopyCode({ code, id }: { code: string; id: string }) {
       location.assign(paymentHref(id, ticket));
     } catch {
       setBusy(false);
-      setError("Не удалось открыть оплату. Проверьте связь и попробуйте снова.");
+      setError(tr("Не удалось открыть оплату. Проверьте связь и попробуйте снова."));
     }
   }
 
   return <>
-    <h1>Место забронировано</h1>
-    <p>Скопируйте код и введите его на странице оплаты.</p>
+    <h1>{tr("Место забронировано")}</h1>
+    <p>{tr("Скопируйте код и введите его на странице оплаты.")}</p>
     <div className="copy-code">
-      <input aria-label="Код оплаты" readOnly value={code} ref={field} onFocus={event => event.target.select()} />
+      <input aria-label={tr("Код оплаты")} readOnly value={code} ref={field} onFocus={event => event.target.select()} />
       <button type="button" onClick={copy} aria-live="polite" data-copied={copied}>
-        {copied ? <><Check size={17} />Скопировано</> : <><Copy size={17} />Скопировать код</>}
+        {copied ? <><Check size={17} />{tr("Скопировано")}</> : <><Copy size={17} />{tr("Скопировать код")}</>}
       </button>
     </div>
     <button type="button" className="btn btn--primary" onClick={proceed} disabled={busy}>
-      {busy ? "Открываем…" : "Перейти к оплате"} <ArrowRight size={18} />
+      {busy ? tr("Открываем…") : tr("Перейти к оплате")} <ArrowRight size={18} />
     </button>
     {error && <p className="panel-error" role="alert">{error}</p>}
   </>;
@@ -88,43 +90,43 @@ function PaymentForm({ id, busy, pay }: { id: string; busy: boolean; pay: (code:
   }
 
   return <>
-    <h1>Оплата билета</h1>
+    <h1>{tr("Оплата билета")}</h1>
     {card?.is_demo && <div className="payment-card">
       <CreditCard size={24} aria-hidden="true" />
-      <div>Демо-карта •• {card.last4}<strong>{money(card.balance)}</strong></div>
-      <button type="button" className="link-btn" onClick={open}>Пополнить</button>
+      <div>{tr("Демо-карта ••")} {card.last4}<strong>{money(card.balance)}</strong></div>
+      <button type="button" className="link-btn" onClick={open}>{tr("Пополнить")}</button>
     </div>}
-    {short && <p className="form-error" role="alert">Для оплаты не хватает {money(card.amount - card.balance)}.</p>}
+    {short && <p className="form-error" role="alert">{tr("Для оплаты не хватает {0}.", money(card.amount - card.balance))}</p>}
     <form className="form payment-form" onSubmit={submit}>
-      <label>Код из брони
+      <label>{tr("Код из брони")}
         <input type="text" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{10}"
-          placeholder="10 цифр" value={code} disabled={busy}
+          placeholder={tr("10 цифр")} value={code} disabled={busy}
           onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))} />
       </label>
       <button className="btn btn--primary" disabled={!valid || busy || !!short}>
-        {busy ? "Проверяем…" : `Оплатить ${card ? money(card.amount) : PRICE}`}
+        {busy ? tr("Проверяем…") : tr("Оплатить {0}", card ? money(card.amount) : ticketPrice())}
       </button>
     </form>
-    <a className="back-link" href={cinemaHref(`#/checkout/${id}`)}><ArrowLeft size={15} /> Вернуться к коду</a>
+    <a className="back-link" href={cinemaHref(`#/checkout/${id}`)}><ArrowLeft size={15} /> {tr("Вернуться к коду")}</a>
   </>;
 }
 
 function PaymentReceipt({ receipt }: { receipt: Receipt }) {
-  const when = new Date(receipt.paid_at).toLocaleString("ru-RU", {
+  const when = new Date(receipt.paid_at).toLocaleString(locale(), {
     timeZone: "Asia/Dushanbe", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
   });
   return <>
     <dl className="receipt">
-      <div><dt>Оплата · Душанбе</dt><dd>{when}</dd></div>
-      <div><dt>Демо-карта</dt><dd>•••• {receipt.last4}</dd></div>
-      <div><dt>Номер заказа</dt><dd>{receipt.booking_id}</dd></div>
-      <div><dt>Номер платежа</dt><dd>{receipt.payment_id}</dd></div>
-      <div><dt>Итого</dt><dd>{money(receipt.amount)}</dd></div>
+      <div><dt>{tr("Оплата · Душанбе")}</dt><dd>{when}</dd></div>
+      <div><dt>{tr("Демо-карта")}</dt><dd>•••• {receipt.last4}</dd></div>
+      <div><dt>{tr("Номер заказа")}</dt><dd>{receipt.booking_id}</dd></div>
+      <div><dt>{tr("Номер платежа")}</dt><dd>{receipt.payment_id}</dd></div>
+      <div><dt>{tr("Итого")}</dt><dd>{money(receipt.amount)}</dd></div>
     </dl>
-    <p className="hint">Демонстрационный чек · Партер</p>
+    <p className="hint">{tr("Демонстрационный чек · Партер")}</p>
     <div className="checkout-actions">
-      <button type="button" className="btn btn--primary" onClick={() => window.print()}><Printer size={17} />Печать / PDF</button>
-      <a className="btn" href={cinemaHref("#/my")}>Мои билеты</a>
+      <button type="button" className="btn btn--primary" onClick={() => window.print()}><Printer size={17} />{tr("Печать / PDF")}</button>
+      <a className="btn" href={cinemaHref("#/my")}>{tr("Мои билеты")}</a>
     </div>
   </>;
 }
@@ -137,6 +139,7 @@ export function CheckoutPage({ id, paymentStep, info, windowSeconds = 0, isAdmin
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<unknown>(null);
   const sequence = useRef(0);
   const startedAt = paying.get(id);
   const status = booking?.status;
@@ -163,6 +166,7 @@ export function CheckoutPage({ id, paymentStep, info, windowSeconds = 0, isAdmin
       refresh();
       onChanged?.();
       setError(null);
+      setPaymentError(null);
     }
   }, [status, refresh, onChanged]);
   useEffect(() => {
@@ -171,12 +175,12 @@ export function CheckoutPage({ id, paymentStep, info, windowSeconds = 0, isAdmin
 
   async function pay(code: string) {
     setBusy(true);
-    setError(null);
+    setPaymentError(null);
     try {
       await me.pay(id, code);
       paying.mark(id);
     } catch (err) {
-      setError(payError(err));
+      setPaymentError(err);
     } finally {
       await load();
       refresh();
@@ -188,12 +192,12 @@ export function CheckoutPage({ id, paymentStep, info, windowSeconds = 0, isAdmin
   const hall = cinemaHref(filmHref(film.id));
   if (missing) {
     return <section className="page page--narrow">
-      <h1>Бронь не найдена</h1>
-      <p className="lead">Вернитесь к своим билетам и откройте бронь ещё раз.</p>
-      <a className="btn btn--primary" href={cinemaHref("#/my")}>Мои билеты</a>
+      <h1>{tr("Бронь не найдена")}</h1>
+      <p className="lead">{tr("Вернитесь к своим билетам и откройте бронь ещё раз.")}</p>
+      <a className="btn btn--primary" href={cinemaHref("#/my")}>{tr("Мои билеты")}</a>
     </section>;
   }
-  if (!booking) return <p className="hall-empty">{offline ? "Нет связи с сервером. Пробуем снова…" : "Загружаем бронь…"}</p>;
+  if (!booking) return <p className="hall-empty">{offline ? tr("Нет связи с сервером. Пробуем снова…") : tr("Загружаем бронь…")}</p>;
 
   const cancelled = (message: string) => {
     say?.(message);
@@ -213,60 +217,61 @@ export function CheckoutPage({ id, paymentStep, info, windowSeconds = 0, isAdmin
         <div className="ticket-strip">
           <div className="ticket-art">
             <img src={film.poster} alt="" />
-            <div><strong>{film.title}</strong><p>{show.date} · {film.time} · Душанбе</p></div>
+            <div><strong>{film.title}</strong><p>{show.date} · {film.time} {tr("· Душанбе")}</p></div>
           </div>
           <dl className="ticket-location">
-            <div><dt>Зал</dt><dd>{film.hall}</dd></div>
-            <div><dt>Ряд</dt><dd>{rowNumber(booking.seat_id)}</dd></div>
-            <div><dt>Место</dt><dd>{placeNumber(booking.seat_id)}</dd></div>
+            <div><dt>{tr("Зал")}</dt><dd>{film.hall}</dd></div>
+            <div><dt>{tr("Ряд")}</dt><dd>{rowNumber(booking.seat_id)}</dd></div>
+            <div><dt>{tr("Место")}</dt><dd>{placeNumber(booking.seat_id)}</dd></div>
           </dl>
           <div className="ticket-reference">
-            <span title={booking.id}>Бронь № {booking.id.slice(0, 8)}</span>
-            <strong>{price === undefined ? PRICE : money(price)}</strong>
+            <span title={booking.id}>{tr("Бронь № {0}", booking.id.slice(0, 8))}</span>
+            <strong>{price === undefined ? ticketPrice() : money(price)}</strong>
           </div>
         </div>
 
         <div className="checkout-body">
           {booking.status === "held" ? <>
-            <span className="checkout-clock" role="timer"><Clock3 size={17} />До конца брони {formatClock(left)}</span>
+            <span className="checkout-clock" role="timer"><Clock3 size={17} />{tr("До конца брони")} {formatClock(left)}</span>
             {pending || !left ? <>
-              <h1>{pending ? "Ждём подтверждения" : "Время вышло"}</h1>
-              <p>Статус обновится автоматически.</p>
+              <h1>{pending ? tr("Ждём подтверждения") : tr("Время вышло")}</h1>
+              <p>{tr("Статус обновится автоматически.")}</p>
             </> : paymentStep ? (
               <PaymentForm id={id} busy={busy} pay={pay} />
             ) : booking.payment_code ? (
               <CopyCode code={booking.payment_code} id={id} />
             ) : <>
-              <h1>Место забронировано</h1>
-              <p>Код оплаты недоступен. Отмените бронь и выберите место заново.</p>
+              <h1>{tr("Место забронировано")}</h1>
+              <p>{tr("Код оплаты недоступен. Отмените бронь и выберите место заново.")}</p>
             </>}
             {!paymentSite && !paymentStep && !pending && left > 0 && (
               <CancelButton filmId={film.id} id={id} seatId={booking.seat_id} paid={false} className="btn btn--quiet" onDone={cancelled} onError={setError} />
             )}
           </> : booking.status === "paid" ? <>
             <CircleCheck className="result-icon result-icon--paid" aria-hidden="true" />
-            <h1>Билет оплачен</h1>
+            <h1>{tr("Билет оплачен")}</h1>
             {booking.receipt ? <PaymentReceipt receipt={booking.receipt} /> : <>
-              <p role="status">{gettingReceipt ? "Загружаем чек…" : "Билет сохранён в разделе «Мои билеты»."}</p>
-              <a className="btn" href={cinemaHref("#/my")}>Мои билеты</a>
+              <p role="status">{gettingReceipt ? tr("Загружаем чек…") : tr("Билет сохранён в разделе «Мои билеты».")}</p>
+              <a className="btn" href={cinemaHref("#/my")}>{tr("Мои билеты")}</a>
             </>}
             {canReturn && <p className="checkout-return">
               {returnUntil
-                ? `Билет можно вернуть до ${new Date(returnUntil).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`
-                : "Администратор может вернуть билет в любое время."}{" "}
+                ? tr("Билет можно вернуть до {0}.", cinemaTime(returnUntil))
+                : tr("Администратор может вернуть билет в любое время.")}{" "}
               <CancelButton filmId={film.id} id={id} seatId={booking.seat_id} paid className="link-btn" onDone={cancelled} onError={setError} />
             </p>}
           </> : <>
             {booking.status === "expired" ? <TimerOff className="result-icon" /> : <RotateCcw className="result-icon" />}
-            <h1>{booking.status === "cancelled" ? "Бронь отменена" : booking.status === "refunded" ? "Деньги возвращены" : "Время вышло"}</h1>
-            <p>{booking.status === "refunded" ? "Деньги вернулись на карту." : info?.refunded_payment ? "Деньги возвращаются на карту." : "Место освобождено."}</p>
-            <a className="btn btn--primary" href={hall}>Выбрать место</a>
+            <h1>{booking.status === "cancelled" ? tr("Бронь отменена") : booking.status === "refunded" ? tr("Деньги возвращены") : tr("Время вышло")}</h1>
+            <p>{booking.status === "refunded" ? tr("Деньги вернулись на карту.") : info?.refunded_payment ? tr("Деньги возвращаются на карту.") : tr("Место освобождено.")}</p>
+            <a className="btn btn--primary" href={hall}>{tr("Выбрать место")}</a>
           </>}
-          {offline && <p className="panel-error" role="alert">Потеряна связь. Пробуем снова…</p>}
+          {offline && <p className="panel-error" role="alert">{tr("Потеряна связь. Пробуем снова…")}</p>}
+          {paymentError != null && <p className="panel-error" role="alert">{payError(paymentError)}</p>}
           {error && <p className="panel-error" role="alert">{error}</p>}
         </div>
       </div>
-      <a className="back-link" href={hall}><ArrowLeft size={17} aria-hidden="true" /> К схеме зала</a>
+      <a className="back-link" href={hall}><ArrowLeft size={17} aria-hidden="true" /> {tr("К схеме зала")}</a>
     </section>
   );
 }

@@ -38,3 +38,23 @@ async def test_guest_handoff_is_single_use_and_limited_to_the_owner_and_booking(
                                   json={"amount": amount, "request_id": str(uuid.uuid4())})).status_code == 422
     assert (await client.post(path + "/pay", headers=scoped, json={"code": "1111111111"})).status_code == 403
     assert (await client.post(path + "/pay", headers=scoped, json={"code": booking["payment_code"]})).status_code == 202
+
+
+async def test_other_visitors_cannot_move_or_release_my_selection(client):
+    async def visitor():
+        return {"Authorization": "Bearer " + (await client.post("/api/auth/guest")).json()["token"]}
+
+    owner = await visitor()
+    guest = await visitor()
+    booking = (await client.post("/api/bookings", json={"seat_id": 1, "film_id": 2}, headers=owner)).json()
+    path = "/api/bookings/" + booking["id"]
+    move = {"seat_id": 2, "film_id": 2, "replace_id": booking["id"]}
+    assert (await client.post(path + "/release", headers=guest)).status_code == 404
+    assert (await client.post("/api/bookings", headers=guest, json=move)).status_code == 404
+    assert (await client.post("/api/bookings", headers=owner, json={**move, "film_id": 1})).status_code == 409
+    ticket = (await client.post(path + "/handoff", headers=owner)).json()
+    scoped = {"Authorization": "Bearer " + (await client.post("/api/auth/exchange", json=ticket)).json()["token"]}
+    assert (await client.post(path + "/release", headers=scoped)).status_code == 401
+    assert (await client.post("/api/bookings", headers=scoped, json=move)).status_code == 401
+    assert (await client.get(path, headers=owner)).json()["status"] == "held"
+    assert (await client.post("/api/bookings", headers=owner, json=move)).status_code == 201

@@ -123,6 +123,17 @@ class PostgresRepository:
         )
         return Seat(row["id"], SeatStatus(row["status"])) if row else None
 
+    async def lock_pair(self, booking_id: UUID, film_id: int, seat_id: int) -> None:
+        # Same ordering as the expiry sweep, even if two customers swap in opposite directions.
+        await self.db.fetch(
+            """SELECT id FROM seats WHERE film_id = $2 AND id IN (
+                   $3, (SELECT seat_id FROM bookings WHERE id = $1 AND film_id = $2)
+               ) ORDER BY id FOR UPDATE""",
+            booking_id,
+            film_id,
+            seat_id,
+        )
+
     async def lock_active(self, seat_id: int, film_id: int) -> Booking | None:
         return _booking(
             await self.db.fetchrow(

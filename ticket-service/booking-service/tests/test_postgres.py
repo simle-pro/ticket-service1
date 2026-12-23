@@ -568,3 +568,56 @@ async def test_race_is_authenticated_isolated_and_rate_limited(hall):
     assert await hall.status(held["id"]) == "held"
     assert await hall.seat() == "held"
     assert len(hall.payments.calls) == calls
+
+
+async def test_change_seat_is_atomic_and_keeps_first_deadline(hall: Hall) -> None:
+    async def choose(seat: int, old_id: str | None = None) -> httpx.Response:
+        return await hall.client.post(
+            "/internal/bookings", headers=TOKEN, json={"seat_id": seat, "replace_id": old_id}
+        )
+
+    first = (await choose(1)).json()
+    occupied = (await choose(2)).json()
+    assert (await choose(2, first["id"])).status_code == 409
+    assert await hall.seat(1) == "held" and await hall.status(first["id"]) == "held"
+    assert await hall.status(occupied["id"]) == "held"
+    other = await choose(3, first["id"])
+    assert other.status_code == 201
+    current = other.json()
+    assert current["id"] != first["id"] and current["payment_code"] != first["payment_code"]
+    assert current["expires_at"] == first["expires_at"]
+    assert await hall.status(first["id"]) == "cancelled" and await hall.seat(1) == "free"
+    assert await hall.seat(3) == "held"
+    assert await hall.confirm(first["id"], "late") == "refund_required"
+    assert await hall.confirm(current["id"], "paid-elsewhere") == "paid"
+    assert (await choose(1, current["id"])).status_code == 409
+    path = f"/internal/bookings/{current['id']}/release"
+    assert (await hall.client.post(path, headers=TOKEN)).status_code == 409
+    assert await hall.seat(3) == "sold"
+    path = f"/internal/bookings/{occupied['id']}/release"
+    assert (await hall.client.post(path)).status_code == 401
+    assert (await hall.client.post(path, headers=TOKEN)).status_code == 200
+    assert await hall.seat(2) == "free"
+
+
+async def test_same_hold_cannot_move_to_two_seats_or_extend_after_expiry(hall: Hall) -> None:
+    first = (
+        await hall.client.post("/internal/bookings", headers=TOKEN, json={"seat_id": 1})
+    ).json()
+    results = await asyncio.gather(
+        *(
+            hall.client.post(
+                "/internal/bookings", headers=TOKEN, json={"seat_id": i, "replace_id": first["id"]}
+            )
+            for i in (2, 3)
+        )
+    )
+    assert sorted(r.status_code for r in results) == [201, 409]
+    winner = next(r.json() for r in results if r.status_code == 201)
+    assert winner["expires_at"] == first["expires_at"]
+    await hall.expire_hold(winner["id"])
+    retry = await hall.client.post(
+        "/internal/bookings", headers=TOKEN, json={"seat_id": 1, "replace_id": winner["id"]}
+    )
+    assert retry.status_code == 409
+    assert await hall.seat(1) == "free"

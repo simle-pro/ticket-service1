@@ -1,5 +1,6 @@
+import { tr } from "./i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type Seat } from "./api";
+import { api, ApiError, secondsLeft, type Booking, type Seat } from "./api";
 import { auth, me, ownCancels, useSession, type MyBooking } from "./auth";
 import { ANDROID_APP, getFilm, seatLabel, type Film } from "./cinema";
 import { AdminPage } from "./components/admin/AdminPage";
@@ -14,10 +15,12 @@ import { usePoll } from "./hooks";
 import { RacePage } from "./components/RacePage";
 import { WalletProvider } from "./components/Wallet";
 import { cinemaSite } from "./sites";
-import { reserveError } from "./messages";
+import { cancelError, reserveError } from "./messages";
 import { go, loginHref, useRoute } from "./route";
+import { Snowfall, useDisplay } from "./components/Preferences";
 
 export function App() {
+  const winter = useDisplay();
   const route = useRoute();
   const session = useSession();
   const user = session?.user ?? null;
@@ -28,8 +31,6 @@ export function App() {
   const [mine, setMine] = useState<MyBooking[]>([]);
   const [mineLoaded, setMineLoaded] = useState(false);
   const [cancelWindow, setCancelWindow] = useState(1200);
-  const [choice, setChoice] = useState<{ filmId: number; seat: number | null } | null>(null);
-  const selected = film && choice?.filmId === film.id ? choice.seat : route.seat ?? null;
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const previous = useRef(new Map<string, string>());
@@ -40,8 +41,6 @@ export function App() {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   }, []);
-
-  useEffect(() => setChoice(null), [route.page, route.param, route.seat]);
 
   useEffect(() => {
     if ((!user || user.guest) && route.page === "admin") {
@@ -76,11 +75,11 @@ export function App() {
         const was = previous.current.get(b.id);
         if (was === b.status || !was) continue;
         const location = `«${getFilm(b.film_id).title}» · ${seatLabel(b.seat_id)}`;
-        if (was === "held" && b.status === "paid") say(`Билет оплачен. ${location}.`);
-        if (was === "held" && b.status === "expired") say(`Время брони вышло. ${location}.`);
-        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(`Оплата пришла после окончания брони (${location}). Деньги возвращены.`);
+        if (was === "held" && b.status === "paid") say(tr("Билет оплачен. {0}.", location));
+        if (was === "held" && b.status === "expired") say(tr("Время брони вышло. {0}.", location));
+        if (was === "held" && b.status === "refunded" && !b.refunded_payment) say(tr("Оплата пришла после окончания брони ({0}). Деньги возвращены.", location));
         if ((was === "held" || was === "paid") && b.status !== was && (b.status === "cancelled" || b.status === "refunded") && !ownCancels.has(b.id))
-          say(`Администратор отменил бронь (${location}).${was === "paid" ? " Деньги возвращаются." : ""}`);
+          say(tr("Администратор отменил бронь ({0}).{1}", location, was === "paid" ? tr(" Деньги возвращаются.") : ""));
       }
       previous.current = new Map(list.map((b) => [b.id, b.status]));
       setMine(list);
@@ -109,9 +108,10 @@ export function App() {
 
   return (
     <WalletProvider>
+      {winter && <Snowfall />}
       <Header route={route} username={user?.guest ? null : user?.username ?? null} isAdmin={isAdmin} held={held} />
       <main className={pageClass}>
-        {autoGuest && guestFailed && <p className="guest-error" role="alert">Нет связи с сервисом билетов. Пробуем подключиться снова…</p>}
+        {autoGuest && guestFailed && <p className="guest-error" role="alert">{tr("Нет связи с сервисом билетов. Пробуем подключиться снова…")}</p>}
         {route.page === "login" || route.page === "register" ? (
           <AuthPage key={route.page} mode={route.page} next={route.next} />
         ) : (route.page === "checkout" || route.page === "pay") && user && route.param ? (
@@ -142,19 +142,30 @@ export function App() {
             key={film.id}
             film={film}
             mine={mine}
-            selected={selected}
-            onSelect={seat => setChoice({ filmId: film.id, seat })}
+            ready={mineLoaded}
+            focusSeat={route.seat}
+            onSelection={(current, oldId) => {
+              mineRequest.current++;
+              if (oldId) ownCancels.add(oldId);
+              setMine(list => {
+                const rest = list.filter(b => b.id !== oldId && b.id !== current?.id);
+                return current ? [{
+                  ...current, payment_code: undefined, created_at: current.created_at ?? new Date().toISOString(),
+                  refunded_payment: false, paid_at: null, cancelled_at: null,
+                }, ...rest] : rest;
+              });
+            }}
             onChanged={loadMine}
             say={say}
           />
-        ) : route.page === "catalog" ? <Catalog /> : autoGuest && !guestFailed ? <p className="hall-empty">Загружаем…</p> : null}
+        ) : route.page === "catalog" ? <Catalog /> : autoGuest && !guestFailed ? <p className="hall-empty">{tr("Загружаем…")}</p> : null}
       </main>
 
       <div className="toast-region" aria-live="assertive">
         {toast && (
           <p className="toast" role="alert">
             {toast}
-            <button type="button" aria-label="Закрыть" onClick={() => setToast(null)}>×</button>
+            <button type="button" aria-label={tr("Закрыть")} onClick={() => setToast(null)}>×</button>
           </p>
         )}
       </div>
@@ -165,18 +176,46 @@ export function App() {
 interface FilmHallProps {
   film: Film;
   mine: MyBooking[];
-  selected: number | null;
-  onSelect: (seat: number | null) => void;
+  ready: boolean;
+  focusSeat?: number;
+  onSelection: (current: Booking | null, oldId?: string) => void;
   onChanged: () => void;
   say: (text: string) => void;
 }
 
-function FilmHall({ film, mine, selected, onSelect, onChanged, say }: FilmHallProps) {
+// Only the reservation ID is remembered. The server supplies its ownership, seat and deadline.
+function selectionKey(film: number) {
+  return `parter.selection.${auth.get()?.user.id}.${film}`;
+}
+
+function storedSelection(film: number) {
+  try { return sessionStorage.getItem(selectionKey(film)); } catch { return null; }
+}
+
+function FilmHall({ film, mine, ready, focusSeat, onSelection, onChanged, say }: FilmHallProps) {
+  const [selection, setSelection] = useState(() => storedSelection(film.id));
+  const decision = useRef(false);
+  const active = useRef(true);
+  const current = mine.find(b => b.id === selection && (b.film_id ?? 1) === film.id && b.status === "held");
+  const hold = current && secondsLeft(current) > 0 ? current : null;
+  const session = useSession();
+  useEffect(() => { setSelection(storedSelection(film.id)); }, [film.id, session?.user.id]);
+  function remember(id: string | null) {
+    try {
+      if (id) sessionStorage.setItem(selectionKey(film.id), id);
+      else sessionStorage.removeItem(selectionKey(film.id));
+    } catch { /* Private tabs may disable storage. */ }
+    if (active.current) setSelection(id);
+  }
+  useEffect(() => {
+    // A paid, cancelled or expired booking must never be reused as a pending selection.
+    if (ready && selection && !hold && active.current) remember(null);
+  }, [selection, ready, hold]);
+
   const [seats, setSeats] = useState<Seat[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
   const requestNumber = useRef(0);
-  const active = useRef(true);
 
   useEffect(() => {
     active.current = true;
@@ -211,14 +250,21 @@ function FilmHall({ film, mine, selected, onSelect, onChanged, say }: FilmHallPr
     return result;
   }, [mine, seats, film.id]);
 
-  async function pick(seatId: number) {
-    if (marks.has(seatId)) {
+  function proceed() {
+    if (!hold || decision.current || !secondsLeft(hold)) return;
+    go(`#/checkout/${hold.id}`);
+  }
+
+  async function select(seatId: number | null) {
+    if (decision.current || (selection && !ready) || (seatId === null && !hold)) return;
+    if (seatId && seatId === hold?.seat_id) return;
+    if (seatId && marks.has(seatId)) {
       const own = mine.find(b => (b.film_id ?? 1) === film.id && b.seat_id === seatId && b.status === "held");
       go(own ? `#/checkout/${own.id}` : "#/my");
       return;
     }
-    if (pending !== null) return;
-    setPending(seatId);
+    decision.current = true;
+    setPending(seatId ?? 0);
     let token = auth.get()?.token;
     try {
       if (!token) {
@@ -226,22 +272,36 @@ function FilmHall({ film, mine, selected, onSelect, onChanged, say }: FilmHallPr
         token = auth.get()?.token;
         if (!active.current || !token) return;
       }
-      const booking = await me.reserve(seatId, film.id);
+      const booking = seatId === null
+        ? await me.release(hold!.id).then(() => null)
+        : hold ? await me.reserve(seatId, film.id, hold.id) : await me.reserve(seatId, film.id);
       if (token !== auth.get()?.token) return;
-      onChanged();
-      if (active.current) go(`#/checkout/${booking.id}`);
+      remember(booking?.id ?? null);
+      onSelection(booking, hold?.id);
+      if (active.current) {
+        setSeats(list => list?.map(s => {
+          if (s.id === booking?.seat_id) return { ...s, status: "held" };
+          if (s.id === hold?.seat_id) return { ...s, status: "free" };
+          return s;
+        }) ?? null);
+      }
     } catch (err) {
       if (active.current && token === auth.get()?.token) {
-        say(`«${film.title}». ${reserveError(err, seatId)}`);
-        void loadSeats();
+        say(seatId === null ? cancelError(err) : `«${film.title}». ${reserveError(err, seatId)}`);
       }
     } finally {
-      if (active.current) setPending(null);
+      decision.current = false;
+      if (active.current) {
+        setPending(null);
+        void loadSeats();
+      }
+      if (token === auth.get()?.token) onChanged();
     }
   }
 
   return (
-    <Hall film={film} seats={seats} marks={marks} pending={pending} onPick={pick} offline={offline}
-      selected={selected} onSelect={onSelect} />
+    <Hall film={film} seats={seats} marks={marks} pending={pending} offline={offline}
+      hold={hold} focusSeat={focusSeat} restoring={!!selection && !ready}
+      onSelect={select} onContinue={proceed} />
   );
 }

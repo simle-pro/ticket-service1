@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Eye, Move, RotateCcw } from "lucide-react";
 import type { Seat } from "../api";
@@ -9,17 +10,22 @@ type Props = {
   seats: Seat[];
   selected: number | null;
   onSelect: (id: number) => void;
+  onPick: (id: number) => void;
   poster: string;
 };
 
-const status = { free: "Свободно", held: "Забронировано", sold: "Продано" };
+const status = {
+  get free() { return tr("Свободно"); },
+  get held() { return tr("Забронировано"); },
+  get sold() { return tr("Продано"); },
+};
 
-function FlatHall({ seats, selected, onSelect, poster }: Props) {
+function FlatHall({ seats, selected, onPick, poster }: Props) {
   const rows = Math.ceil(Math.max(0, ...seats.map(seat => seat.id)) / 10);
   return (
     <div className="aud-flat">
       <div className="aud-flat-screen"><img src={poster} alt="" /></div>
-      <p>3D недоступно. Выберите место на схеме.</p>
+      <p>{tr("3D недоступно. Выберите место на схеме.")}</p>
       <div className="aud-flat-map">
         {Array.from({ length: rows }, (_, i) => <span key={i} style={{ gridRow: i + 1, gridColumn: 1 }}>{i + 1}</span>)}
         {seats.map(seat => {
@@ -28,7 +34,7 @@ function FlatHall({ seats, selected, onSelect, poster }: Props) {
             <button type="button" key={seat.id} disabled={seat.status !== "free"}
               aria-label={label(seat.id) + ", " + status[seat.status]} aria-pressed={seat.id === selected}
               style={{ gridRow: rowNumber(seat.id), gridColumn: place + (place > 5 ? 2 : 1) }}
-              onClick={() => onSelect(seat.id)}>{place}</button>
+              onClick={() => onPick(seat.id)}>{place}</button>
           );
         })}
       </div>
@@ -36,11 +42,11 @@ function FlatHall({ seats, selected, onSelect, poster }: Props) {
   );
 }
 
-export default function Auditorium3D({ seats, selected, onSelect, poster }: Props) {
+export default function Auditorium3D({ seats, selected, onSelect, onPick, poster }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof createCinema> | null>(null);
-  const choose = useRef(onSelect);
+  const choose = useRef(onPick);
   const [hover, setHover] = useState<number | null>(null);
   const [inside, setInside] = useState(selected !== null);
   const [flat, setFlat] = useState(false);
@@ -50,7 +56,7 @@ export default function Auditorium3D({ seats, selected, onSelect, poster }: Prop
   const pointed = seats.find(seat => seat.id === (hover ?? current));
   const signature = seats.map(seat => seat.id).join(",");
 
-  useEffect(() => { choose.current = onSelect; }, [onSelect]);
+  useEffect(() => { choose.current = onPick; }, [onPick]);
   useEffect(() => { if (!current) setInside(false); }, [current]);
   useEffect(() => {
     if (!host.current || !marker.current || !signature || flat) return;
@@ -80,11 +86,11 @@ export default function Auditorium3D({ seats, selected, onSelect, poster }: Prop
     onSelect(free[(start + free.length + direction) % free.length].id);
   }
 
-  if (!seats.length) return <div className="aud-no-seats">В зале пока нет мест.</div>;
-  if (flat) return <FlatHall seats={seats} selected={current} onSelect={onSelect} poster={poster} />;
+  if (!seats.length) return <div className="aud-no-seats">{tr("В зале пока нет мест.")}</div>;
+  if (flat) return <FlatHall seats={seats} selected={current} onSelect={onSelect} onPick={onPick} poster={poster} />;
 
   return (
-    <div className="aud-3d" role="group" aria-label="Интерактивный кинозал"
+    <div className="aud-3d" role="group" aria-label={tr("Интерактивный кинозал")}
       onKeyDown={event => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
@@ -93,31 +99,31 @@ export default function Auditorium3D({ seats, selected, onSelect, poster }: Prop
       <div className="aud-canvas" ref={host} />
       <div className="aud-menu">
         {view ? (
-          <button type="button" onClick={() => setInside(false)}><ArrowLeft /> Обзор зала</button>
+          <button type="button" onClick={() => setInside(false)}><ArrowLeft /> {tr("Обзор зала")}</button>
         ) : (
           <div className="aud-legend">
-            <span>Свободно</span><span>Занято</span>
+            <span>{tr("Свободно")}</span><span>{tr("Занято")}</span>
           </div>
         )}
-        <button type="button" aria-label="Вернуть камеру в центр" title="Вернуть камеру в центр"
+        <button type="button" aria-label={tr("Вернуть камеру в центр")} title={tr("Вернуть камеру в центр")}
           onClick={() => scene.current?.reset()}><RotateCcw /></button>
       </div>
       <div className="aud-marker" ref={marker} hidden>
         {pointed && <>{label(pointed.id)}{pointed.status !== "free" && <small>{status[pointed.status]}</small>}</>}
       </div>
       <div className="aud-bottom">
-        {current === null && <div className="aud-help"><Move /> Поверните зал или нажмите на кресло</div>}
+        {current === null && <div className="aud-help"><Move /> {tr("Поверните зал или нажмите на кресло")}</div>}
         <div className="aud-controls">
-          <button type="button" title="Предыдущее свободное место" aria-label="Предыдущее свободное место"
+          <button type="button" title={tr("Предыдущее свободное место")} aria-label={tr("Предыдущее свободное место")}
             disabled={free.length < 2} onClick={() => step(-1)}><ChevronLeft /></button>
           {view && current !== null ? <span aria-live="polite">{label(current)}</span> :
             <button className="aud-look" type="button" disabled={!free.length} onClick={() => {
               if (current === null && free.length) onSelect(free[Math.floor((free.length - 1) / 2)].id);
               setInside(true);
             }}>
-              <Eye /> {free.length ? "Вид с места" : "Нет свободных мест"}
+              <Eye /> {free.length ? tr("Вид с места") : tr("Нет свободных мест")}
             </button>}
-          <button type="button" title="Следующее свободное место" aria-label="Следующее свободное место"
+          <button type="button" title={tr("Следующее свободное место")} aria-label={tr("Следующее свободное место")}
             disabled={free.length < 2} onClick={() => step(1)}><ChevronRight /></button>
         </div>
       </div>

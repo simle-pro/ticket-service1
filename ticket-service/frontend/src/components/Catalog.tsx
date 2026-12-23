@@ -1,9 +1,12 @@
+import { tr } from "../i18n";
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Clock3, Ticket } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock3, Snowflake, Ticket } from "lucide-react";
+import { usePreferences } from "../preferences";
 import { FILMS, nextShow } from "../cinema";
 import { filmHref } from "../route";
 
 export function Catalog() {
+  const { winter } = usePreferences();
   const [index, setIndex] = useState(0);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const film = FILMS[index];
@@ -11,7 +14,7 @@ export function Catalog() {
 
   return (
     <>
-      <section className="feature billboard" aria-label="Фильмы в прокате"
+      <section className="feature billboard" aria-label={tr("Фильмы в прокате")}
         onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
         onTouchEnd={e => {
           if (!touch.current) return;
@@ -26,31 +29,32 @@ export function Catalog() {
         </div>
         <div className="cinema-width billboard-content">
           <div key={film.id} className="film-copy" aria-live="polite">
+            {winter && <div className="holiday-greeting"><Snowflake size={17} aria-hidden="true" />{tr("С Новым годом!")}</div>}
             <div className="film-bits"><span>{film.age}</span>2026<i />{film.genre}<i />{film.duration}</div>
             <h1>{film.title}</h1>
             <p>{film.description}</p>
             <div className="film-actions">
-              <a href={filmHref(film.id)} className="action-hot"><Ticket size={21} />Выбрать место</a>
-              <span>{nextShow(undefined, film.time).day} в {film.time}</span>
+              <a href={filmHref(film.id)} className="action-hot"><Ticket size={21} />{tr("Выбрать место")}</a>
+              <span>{tr("{0} в {1}", nextShow(undefined, film.time).day, film.time)}</span>
             </div>
           </div>
           <div className="billboard-nav">
             <div className="film-indicators">
-              {FILMS.map((item, i) => <button type="button" key={item.id} aria-label={`Показать «${item.title}»`}
+              {FILMS.map((item, i) => <button type="button" key={item.id} aria-label={tr("Показать «{0}»", item.title)}
                 aria-pressed={i === index} onClick={() => setIndex(i)} />)}
             </div>
-            <button type="button" onClick={() => shift(-1)} aria-label="Предыдущий фильм"><ChevronLeft /></button>
-            <button type="button" onClick={() => shift(1)} aria-label="Следующий фильм"><ChevronRight /></button>
+            <button type="button" onClick={() => shift(-1)} aria-label={tr("Предыдущий фильм")}><ChevronLeft /></button>
+            <button type="button" onClick={() => shift(1)} aria-label={tr("Следующий фильм")}><ChevronRight /></button>
           </div>
         </div>
       </section>
       <section className="cinema-width repertoire" aria-labelledby="now-showing">
-        <h2 id="now-showing">Сейчас в кино</h2>
+        <h2 id="now-showing">{tr("Сейчас в кино")}</h2>
         <div className="film-grid">
           {FILMS.map(item => {
             const show = nextShow(undefined, item.time);
             return (
-              <a className="movie" key={item.id} href={filmHref(item.id)} aria-label={`${item.title}, ${show.day.toLowerCase()} в ${item.time}. Выбрать место`}>
+              <a className="movie" key={item.id} href={filmHref(item.id)} aria-label={tr("{0}, {1} в {2}. Выбрать место", item.title, show.day.toLowerCase(), item.time)}>
                 <div className="movie-art">
                   <img src={item.poster} alt="" />
                   <span className="age">{item.age}</span>

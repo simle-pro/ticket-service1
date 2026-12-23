@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import "@fontsource/golos-text/400.css";
 import "@fontsource/golos-text/500.css";
 import "@fontsource/golos-text/600.css";
@@ -11,6 +12,8 @@ import "./cinema.css";
 import "./catalog.css";
 import "./secondary.css";
 import "./demo.css";
+import "./winter.css";
+import { readPreferenceHash } from "./preferences";
 import { auth } from "./auth";
 import { PaymentApp } from "./PaymentApp";
 import { paymentSite, takeHandoff } from "./sites";
@@ -18,11 +21,12 @@ import { paymentSite, takeHandoff } from "./sites";
 const root = createRoot(document.getElementById("root")!);
 
 async function start() {
+  readPreferenceHash();
   if (paymentSite) {
-    document.title = "Оплата билета · Партер";
+    document.title = tr("Оплата билета · Партер");
     const handoff = takeHandoff();
     if (handoff) {
-      root.render(<main className="secondary-page"><p className="hall-empty">Открываем оплату…</p></main>);
+      root.render(<main className="secondary-page"><p className="hall-empty">{tr("Открываем оплату…")}</p></main>);
       try {
         await auth.exchange(handoff.ticket, handoff.id);
       } catch {

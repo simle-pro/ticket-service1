@@ -1,10 +1,18 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from secrets import randbelow
 from uuid import UUID
 
 from app.application.errors import NotFound, SeatBusy
 from app.application.ports import BookingRepository, PaymentGateway, Transactions
-from app.domain.models import Booking, CancelOutcome, CodeCheck, Confirmation, Seat, SeatStatus
+from app.domain.models import (
+    Booking,
+    BookingStatus,
+    CancelOutcome,
+    CodeCheck,
+    Confirmation,
+    Seat,
+    SeatStatus,
+)
 
 CHECKOUT_HOLD_SECONDS = 600
 
@@ -37,10 +45,28 @@ class BookingService:
             await repo.release_due()
             return await repo.list_seats(film_id)
 
-    async def reserve(self, seat_id: int, film_id: int = 1, *, checkout: bool = False) -> Booking:
+    async def reserve(
+        self,
+        seat_id: int,
+        film_id: int = 1,
+        *,
+        checkout: bool = False,
+        replace_id: UUID | None = None,
+    ) -> Booking:
         if not 1 <= seat_id <= 2_147_483_647:
             raise NotFound("Seat not found")
         async with self.transaction() as repo:
+            original = None
+            if replace_id is not None:
+                await repo.lock_pair(replace_id, film_id, seat_id)
+                original = await _locked_booking(repo, replace_id)
+                if (
+                    not checkout
+                    or not original.requires_code
+                    or original.film_id != film_id
+                    or original.status != BookingStatus.HELD
+                ):
+                    raise SeatBusy
             seat = await repo.lock_seat(seat_id, film_id)
             if seat is None:
                 raise NotFound("Seat not found")
@@ -58,10 +84,28 @@ class BookingService:
             for _ in range(16):
                 code = f"{randbelow(10_000_000_000):010d}" if checkout else None
                 booking = Booking.hold(seat_id, now, seconds, film_id, code)
+                if original is not None:
+                    if original.expires_at <= now:
+                        raise SeatBusy
+                    # A new booking and code invalidate any old checkout page. Keep the deadline.
+                    booking = replace(booking, expires_at=original.expires_at)
                 if await repo.try_add(booking):
+                    if original is not None:
+                        cancelled, _ = original.cancel(now, None)
+                        await _apply_change(repo, original, cancelled)
                     await repo.set_seat_status(seat_id, film_id, SeatStatus.HELD)
                     return booking
             raise SeatBusy
+
+    async def release_selection(self, booking_id: UUID) -> Booking:
+        # A stale seat map must never refund a purchase completed in another tab.
+        async with self.transaction() as repo:
+            booking = await _locked_booking(repo, booking_id)
+            if booking.status != BookingStatus.HELD or not booking.requires_code:
+                raise SeatBusy
+            updated, _ = booking.cancel(await repo.now(), None)
+            await _apply_change(repo, booking, updated)
+            return updated
 
     async def verify_code(self, booking_id: UUID, code: str) -> CodeCheck:
         async with self.transaction() as repo:

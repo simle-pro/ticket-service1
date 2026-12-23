@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { Check, X } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import type { Seat } from "../api";
@@ -13,15 +14,15 @@ export type SeatMapProps = {
 };
 
 const labels = {
-  free: "Свободно",
-  held: "Занято",
-  sold: "Продано",
-  "mine-held": "Ваша бронь",
-  "mine-paid": "Ваш билет",
+  get free() { return tr("Свободно"); },
+  get held() { return tr("Занято"); },
+  get sold() { return tr("Продано"); },
+  get "mine-held"() { return tr("Ваша бронь"); },
+  get "mine-paid"() { return tr("Ваш билет"); },
 };
 
 export function SeatMap({ seats, marks, selected, locked, choose }: SeatMapProps) {
-  if (!seats.length) return <p className="map-message">В этом зале пока нет мест.</p>;
+  if (!seats.length) return <p className="map-message">{tr("В этом зале пока нет мест.")}</p>;
   if (seats.length > 600) return <SeatSearch seats={seats} locked={locked} choose={choose} />;
 
   const rows: Seat[][] = [];
@@ -41,11 +42,11 @@ export function SeatMap({ seats, marks, selected, locked, choose }: SeatMapProps
           <path d="M14 22 Q340 -14 666 22 L680 62 H0Z" fill="url(#projection-light)" />
           <path d="M14 22 Q340 -14 666 22" stroke="url(#projection-rim)" strokeWidth="3" strokeLinecap="round" fill="none" />
         </svg>
-        <span>Экран</span>
+        <span>{tr("Экран")}</span>
       </div>
-      <div className="chair-grid" role="group" aria-label="Схема зала">
+      <div className="chair-grid" role="group" aria-label={tr("Схема зала")}>
         {rows.map((row, i) => (
-          <div className="chair-row" key={i} role="group" aria-label={`Ряд ${i + 1}`}>
+          <div className="chair-row" key={i} role="group" aria-label={tr("Ряд {0}", i + 1)}>
             <span aria-hidden="true">{i + 1}</span>
             {row.map(seat => {
               const mark = marks.get(seat.id);
@@ -75,11 +76,11 @@ export function SeatMap({ seats, marks, selected, locked, choose }: SeatMapProps
 
 export function Legend({ owned }: { owned: boolean }) {
   return (
-    <div className="map-key" aria-label="Обозначения">
-      <span><i />Свободно</span>
-      <span><i className="key-selected" />Выбрано</span>
-      <span><i className="key-busy"><X size={11} /></i>Занято</span>
-      {owned && <span><i className="key-mine" />Ваше</span>}
+    <div className="map-key" aria-label={tr("Обозначения")}>
+      <span><i />{tr("Свободно")}</span>
+      <span><i className="key-selected" />{tr("Выбрано")}</span>
+      <span><i className="key-busy"><X size={11} /></i>{tr("Занято")}</span>
+      {owned && <span><i className="key-mine" />{tr("Ваше")}</span>}
     </div>
   );
 }
@@ -94,11 +95,11 @@ function SeatSearch({ seats, locked, choose }: Pick<SeatMapProps, "seats" | "loc
       setError(!available);
       if (available) choose(id);
     }}>
-      <label>Номер кресла от 1 до {seats.length}
+      <label>{tr("Номер кресла от 1 до {0}", seats.length)}
         <input name="seat" type="number" min={1} max={seats.length} required inputMode="numeric" />
       </label>
-      <button className="action-glass" disabled={locked}>Выбрать</button>
-      {error && <p role="alert">Это кресло недоступно. Выберите другое.</p>}
+      <button className="action-glass" disabled={locked}>{tr("Выбрать")}</button>
+      {error && <p role="alert">{tr("Это кресло недоступно. Выберите другое.")}</p>}
     </form>
   );
 }

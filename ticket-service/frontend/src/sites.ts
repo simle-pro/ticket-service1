@@ -1,3 +1,5 @@
+import { withPreferences } from "./preferences";
+
 export const CINEMA = "https://student7.softclub.tj/";
 export const PAYMENT = "https://student8.softclub.tj/";
 export const paymentSite = location.origin === new URL(PAYMENT).origin;
@@ -5,11 +7,11 @@ export const cinemaSite = location.origin === new URL(CINEMA).origin;
 
 // A local deployment serves both steps at one origin.
 export function cinemaHref(hash: string) {
-  return paymentSite ? CINEMA + hash : hash;
+  return paymentSite ? CINEMA + withPreferences(hash) : hash;
 }
 
 export function paymentHref(bookingId: string, ticket: string) {
-  return PAYMENT + "#/checkout/" + encodeURIComponent(bookingId) + "?ticket=" + encodeURIComponent(ticket);
+  return PAYMENT + withPreferences("#/checkout/" + encodeURIComponent(bookingId) + "?ticket=" + encodeURIComponent(ticket));
 }
 
 // Never forward the bearer token or payment code. Remove the single-use ticket

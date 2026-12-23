@@ -11,6 +11,7 @@ from app.api.schemas import (
     BookingOut,
     CancelBody,
     CancelOut,
+    CheckoutBody,
     CheckoutOut,
     ConfirmationOut,
     InternalBookingOut,
@@ -69,8 +70,15 @@ async def reserve(body: ReserveBody, service: Service) -> Booking:
 
 
 @protected.post("/internal/bookings", status_code=201, response_model=CheckoutOut)
-async def reserve_for_checkout(body: ReserveBody, service: Service) -> Booking:
-    return await service.reserve(body.seat_id, body.film_id, checkout=True)
+async def reserve_for_checkout(body: CheckoutBody, service: Service) -> Booking:
+    return await service.reserve(
+        body.seat_id, body.film_id, checkout=True, replace_id=body.replace_id
+    )
+
+
+@protected.post("/internal/bookings/{booking_id}/release", response_model=BookingOut)
+async def release_selection(booking_id: BookingId, service: Service) -> Booking:
+    return await service.release_selection(booking_id)
 
 
 @protected.get("/internal/bookings", response_model=list[AdminBookingOut])

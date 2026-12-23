@@ -57,7 +57,12 @@ describe("guest cinema", () => {
     await Promise.all([auth.guest(), auth.guest()]);
     expect(calls).toHaveBeenCalledExactlyOnceWith("/api/auth/guest", expect.objectContaining({ method: "POST" }));
     vi.spyOn(auth, "refresh").mockResolvedValue();
-    vi.spyOn(me, "bookings").mockResolvedValue({ bookings: [], cancel_window_seconds: 1200 });
+    vi.spyOn(me, "bookings").mockImplementation(async () => ({
+      bookings: reserve.mock.calls.length ? [{
+        ...held, refunded_payment: false, paid_at: null, cancelled_at: null, created_at: new Date().toISOString(),
+      }] : [],
+      cancel_window_seconds: 1200,
+    }));
     vi.spyOn(me, "wallet").mockResolvedValue(card);
     vi.spyOn(me, "booking").mockResolvedValue(held);
     vi.spyOn(api, "seats").mockResolvedValue([{ id: 7, status: "free" }]);
@@ -65,7 +70,12 @@ describe("guest cinema", () => {
     history.replaceState(null, "", "#/film/3");
     await act(async () => root.render(<App />));
     expect(host.querySelector(".wallet-button")?.textContent).toContain("500");
+    expect(reserve).not.toHaveBeenCalled();
     await click(".chair");
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(7, 3);
+    expect(location.hash).toBe("#/film/3");
+    expect(host.querySelector(".seat-clock")?.textContent).toMatch(/^4:5/);
+    expect(sessionStorage.getItem("parter.selection.viewer.3")).toBe(id);
     await click(".stub-bottom .action-hot");
     expect(reserve).toHaveBeenCalledExactlyOnceWith(7, 3);
     expect(location.hash).toBe(`#/checkout/${id}`);

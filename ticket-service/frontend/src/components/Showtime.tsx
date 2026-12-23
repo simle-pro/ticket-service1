@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { ArrowLeft, Box, CalendarDays, Clock3, DoorOpen, Ticket } from "lucide-react";
 import { memo, useRef, type PointerEvent } from "react";
 import { nextShow, type Film } from "../cinema";
@@ -34,17 +35,17 @@ export function Showtime({ film, openPreview }: { film: Film; openPreview: (() =
     <section className="feature" ref={hero} onPointerMove={move} onPointerLeave={() => hero.current?.style.setProperty("--drift", "0px")}>
       <Scenery poster={film.poster} />
       <div className="cinema-width film-copy">
-        <a href="#/" className="all-films"><ArrowLeft size={16} aria-hidden="true" /> Все фильмы</a>
+        <a href="#/" className="all-films"><ArrowLeft size={16} aria-hidden="true" /> {tr("Все фильмы")}</a>
         <div className="film-bits"><span>{film.age}</span>2026<i />{film.genre}<i />{film.duration}</div>
         <h1>{film.title}</h1>
         <div className="show-details">
           <span><CalendarDays />{show.day}, {show.date}</span>
           <span><Clock3 />{film.time}</span>
-          <span><DoorOpen />Зал {film.hall}</span>
+          <span><DoorOpen />{tr("Зал {0}", film.hall)}</span>
         </div>
         <div className="film-actions">
-          <button type="button" className="action-hot" onClick={goToSeats}><Ticket size={21} />Выбрать место</button>
-          {openPreview && <button type="button" className="action-glass" onClick={openPreview}><Box size={21} />Зал в 3D</button>}
+          <button type="button" className="action-hot" onClick={goToSeats}><Ticket size={21} />{tr("Выбрать место")}</button>
+          {openPreview && <button type="button" className="action-glass" onClick={openPreview}><Box size={21} />{tr("Зал в 3D")}</button>}
         </div>
       </div>
     </section>

@@ -372,3 +372,20 @@ main.secondary-page { padding: 10px 0 64px; }
   .map-title h2 { font-size: 18px; }
   .map-title .seat-view { font-size: 13px; gap: 5px; }
 }
+
+.hold-hint { color: #b7bac5; font-size: 14px; margin: 14px 0 0; line-height: 1.4; }
+.stub-deadline { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin: 15px 0; color: #d7d8df; font-size: 14px; }
+.seat-clock, .mobile-reserve .seat-clock { display: inline-flex; gap: 5px; align-items: center; color: #ff9a76; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mobile-reserve .seat-clock { font-size: 13px; }
+.mobile-reserve .seat-clock svg { width: 13px; }
+.mobile-reserve > div > span { display: inline-flex; gap: 8px; align-items: center; }
+.mobile-reserve .mobile-release { display: grid; place-items: center; min-width: 32px; min-height: 36px; padding: 0; background: #ffffff0c; border-radius: 12px; color: #fff; border: 0; }
+@media (max-width: 800px) {
+  .reservation:has(.mobile-reserve) .stub-seat button { display: none; }
+  .mobile-reserve .action-hot { margin-left: auto; }
+}
+@media (max-width: 480px) {
+  .scene-confirm { padding: 10px; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+  .scene-confirm .action-hot { padding: 0 10px; min-height: 40px; font-size: 13px; }
+  .scene-confirm .seat-clock { font-size: 13px; }
+}

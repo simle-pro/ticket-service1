@@ -16,11 +16,11 @@ https://{$PARTER_HOST}:8443 {
     }
     @account {
         method POST
-        path /api/auth/login /api/auth/register /api/auth/password /api/bookings
+        path /api/auth/login /api/auth/register /api/auth/password /api/auth/guest /api/bookings /api/wallet/top-up /api/race
     }
     @profile {
         method GET
-        path /api/auth/me /api/me/bookings
+        path /api/auth/me /api/me/bookings /api/wallet
     }
     @booking {
         method GET
@@ -28,7 +28,7 @@ https://{$PARTER_HOST}:8443 {
     }
     @actions {
         method POST
-        path_regexp ^/api/bookings/[a-fA-F0-9-]{36}/(cancel|pay)$
+        path_regexp ^/api/bookings/[a-fA-F0-9-]{36}/(cancel|pay|release)$
     }
     route {
         respond @unpaired 403

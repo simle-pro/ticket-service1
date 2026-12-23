@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { getFilm, seatLabel } from "../cinema";
 import { me } from "../auth";
@@ -20,8 +21,8 @@ export function CancelButton({ id, filmId, seatId, paid, label, className = "btn
     const film = getFilm(filmId);
     const location = `«${film.title}», ${seatLabel(seatId).toLowerCase()}`;
     const question = paid
-      ? `Вернуть билет (${location})? Деньги вернутся, место станет свободным.`
-      : `Отменить бронь (${location})? Место станет свободным.`;
+      ? tr("Вернуть билет ({0})? Деньги вернутся, место станет свободным.", location)
+      : tr("Отменить бронь ({0})? Место станет свободным.", location);
     if (!window.confirm(question)) return;
     setBusy(true);
     try {
@@ -34,7 +35,7 @@ export function CancelButton({ id, filmId, seatId, paid, label, className = "btn
   }
   return (
     <button type="button" className={className} onClick={run} disabled={busy}>
-      {busy ? "Отменяем…" : (label ?? (paid ? "Вернуть билет" : "Отменить бронь"))}
+      {busy ? tr("Отменяем…") : (label ?? (paid ? tr("Вернуть билет") : tr("Отменить бронь")))}
     </button>
   );
 }

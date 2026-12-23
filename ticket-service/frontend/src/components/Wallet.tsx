@@ -1,3 +1,5 @@
+import { tr, translateDetail } from "../i18n";
+import { locale } from "../preferences";
 import { Check, CreditCard, Plus, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, type Wallet } from "../api";
@@ -5,7 +7,7 @@ import { auth, me, useSession } from "../auth";
 import { usePoll } from "../hooks";
 
 export function money(amount: number) {
-  return amount.toLocaleString("ru-RU") + " сомони";
+  return tr("{0} сомони", amount.toLocaleString(locale()));
 }
 
 interface WalletState {
@@ -65,9 +67,9 @@ export function WalletButton() {
   const { card, open } = useWallet();
   const session = useSession();
   if (!session || (card && !card.is_demo)) return null;
-  const balance = card ? money(card.balance) : "Демо-карта";
+  const balance = card ? money(card.balance) : tr("Демо-карта");
   return (
-    <button type="button" className="wallet-button" onClick={open} aria-label={`Демо-карта, ${balance}. Пополнить`} title="Пополнить демо-карту">
+    <button type="button" className="wallet-button" onClick={open} aria-label={card ? tr("Демо-карта, {0}. Пополнить", balance) : tr("Пополнить демо-карту")} title={tr("Пополнить демо-карту")}>
       <CreditCard size={18} aria-hidden="true" /><span>{balance}</span><Plus size={16} aria-hidden="true" />
     </button>
   );
@@ -124,7 +126,7 @@ function CardDialog({ card, close, failed, reload, onSuccess }: CardProps) {
       onSuccess(result);
       setAdded(value);
     } catch (err) {
-      setError(err instanceof ApiError && [400, 409, 429].includes(err.status) ? err.detail : "Не удалось подтвердить пополнение. Попробуйте ещё раз.");
+      setError(err instanceof ApiError && [400, 409, 429].includes(err.status) ? translateDetail(err.detail) : tr("Не удалось подтвердить пополнение. Попробуйте ещё раз."));
       reload();
     } finally {
       setBusy(false);
@@ -136,36 +138,36 @@ function CardDialog({ card, close, failed, reload, onSuccess }: CardProps) {
       onCancel={close} onClick={event => { if (event.target === event.currentTarget) close(); }}>
       <div className="card-content">
         <div className="card-head">
-          <h2 id="card-title">Демо-карта</h2>
-          <button type="button" onClick={close} aria-label="Закрыть"><X size={21} /></button>
+          <h2 id="card-title">{tr("Демо-карта")}</h2>
+          <button type="button" onClick={close} aria-label={tr("Закрыть")}><X size={21} /></button>
         </div>
         {card?.is_demo ? <>
           <div className="demo-card">
-            <strong><img src="/favicon.svg" width="28" alt="" />Партер</strong>
-            <div><span>Баланс</span><b>{money(card.balance)}</b></div>
+            <strong><img src="/favicon.svg" width="28" alt="" />{tr("Партер")}</strong>
+            <div><span>{tr("Баланс")}</span><b>{money(card.balance)}</b></div>
             <small>•••• &nbsp; •••• &nbsp; •••• &nbsp; {card.last4}</small>
           </div>
           {added > 0 ? <>
-            <p className="form-ok" role="status"><Check size={19} /> Зачислено {money(added)}</p>
-            <button type="button" className="btn btn--primary" onClick={close}>Готово</button>
+            <p className="form-ok" role="status"><Check size={19} /> {tr("Зачислено {0}", money(added))}</p>
+            <button type="button" className="btn btn--primary" onClick={close}>{tr("Готово")}</button>
           </> : (
             <form className="form" onSubmit={submit}>
-              <label>Сумма, сомони
+              <label>{tr("Сумма, сомони")}
                 <input type="number" inputMode="numeric" required min="1" max="10000" step="1" value={amount} onChange={e => change(e.target.value)} disabled={busy} />
               </label>
               <div className="top-up-options">
                 {[100, 300, 500, 1000].map(value => <button key={value} type="button" disabled={busy}
                   aria-pressed={String(value) === amount} onClick={() => change(String(value))}>{value}</button>)}
               </div>
-              <p className="hint">Деньги виртуальные. За один раз можно добавить от 1 до 10 000 сомони.</p>
+              <p className="hint">{tr("Деньги виртуальные. За один раз можно добавить от 1 до 10 000 сомони.")}</p>
               {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="btn btn--primary" disabled={busy}>{busy ? "Пополняем…" : "Пополнить"}</button>
+              <button className="btn btn--primary" disabled={busy}>{busy ? tr("Пополняем…") : tr("Пополнить")}</button>
             </form>
           )}
         </> : failed || card ? <>
-          <p className="muted">Демо-карта сейчас недоступна.</p>
-          <button type="button" className="btn" onClick={reload}>Повторить</button>
-        </> : <p className="muted">Загружаем карту…</p>}
+          <p className="muted">{tr("Демо-карта сейчас недоступна.")}</p>
+          <button type="button" className="btn" onClick={reload}>{tr("Повторить")}</button>
+        </> : <p className="muted">{tr("Загружаем карту…")}</p>}
       </div>
     </dialog>
   );

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { reportText, runSelfTest } from "./selftest";
 
 // A tiny in-memory backend that behaves like ticket-service.
-function fakeBackend(token: string, opts: { brokenRace?: boolean } = {}) {
+function fakeBackend(token: string, opts: { brokenRace?: boolean; demo?: boolean } = {}) {
   let seats = new Map<number, string>();
   const bookings = new Map<string, { seat: number; status: string }>();
   let n = 0;
@@ -20,6 +20,9 @@ function fakeBackend(token: string, opts: { brokenRace?: boolean } = {}) {
       bookings.clear();
       return json(200, { status: "ok" });
     }
+    if (url === "/api/race" && opts.demo && auth === `Bearer ${token}`) {
+      return json(200, { attempts: 300, reserved: 1, paid: 1, conflicts: 299, errors: 0 });
+    }
     if (url === "/seats") return json(200, [...seats].map(([id, status]) => ({ id, status })));
     if (url === "/bookings" && method === "POST") {
       if (!seats.has(body.seat_id)) return json(404, { detail: "Seat not found" });
@@ -31,6 +34,7 @@ function fakeBackend(token: string, opts: { brokenRace?: boolean } = {}) {
     }
     const pay = url.match(/^\/bookings\/(.+)\/pay$/);
     if (pay) {
+      if (opts.demo) return json(401, {});
       const b = bookings.get(pay[1]);
       if (!b) return json(404, { detail: "booking not found" });
       return b.status === "held" ? json(202, {}) : json(409, { detail: "not held" });
@@ -61,6 +65,17 @@ describe("self-test", () => {
     const text = reportText(res, new Date(), 1234);
     expect(text).toContain("0 не прошли");
     expect(text).not.toContain("secret-token");
+  });
+
+  it("checks the protected payment route and the isolated race in demo mode", async () => {
+    const be = fakeBackend("guest-test-admin", { demo: true });
+    const res = await runSelfTest({
+      authToken: "guest-test-admin", restoreSeats: 100, restoreHold: 300, crowd: 10, demo: true,
+      fetchImpl: be.impl, sleep: async () => be.expireSeat2(),
+    }, () => {});
+    expect(res.filter(r => r.verdict === "fail")).toEqual([]);
+    expect(res.some(r => r.got === "300 / 1 / 1 / 299 / 0")).toBe(true);
+    expect(res.filter(r => r.exchanges.some(e => e.path.endsWith("/pay"))).map(r => r.got)).toEqual(["401"]);
   });
 
   it("stops at once without admin rights", async () => {

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { useSyncExternalStore } from "react";
 import { ApiError, request, type Booking, type Wallet, type RaceResult } from "./api";
 import { paymentSite } from "./sites";
@@ -74,7 +75,7 @@ export const auth = {
     if (!paymentSite) return;
     set(null);
     const s = await request<Session>("POST", "/api/auth/exchange", { ticket });
-    if (s.bookingId !== bookingId) throw new ApiError(403, "Ссылка не соответствует брони");
+    if (s.bookingId !== bookingId) throw new ApiError(403, tr("Ссылка не соответствует брони"));
     set(s);
   },
   get: () => session,
@@ -126,12 +127,12 @@ export function useSession(): Session | null {
 /** A request with the login token. 401 or 403 from auth-service ends the session. */
 export async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
   const s = session;
-  if (!s) throw new ApiError(401, "Войдите в аккаунт");
+  if (!s) throw new ApiError(401, tr("Войдите в аккаунт"));
   try {
     return await request<T>(method, path, body, { Authorization: `Bearer ${s.token}` });
   } catch (err) {
     if (s.token === session?.token && err instanceof ApiError && (err.status === 401 || (err.status === 403 && err.detail.includes("заблокирован")))) {
-      set(null, err.status === 403 ? "Аккаунт заблокирован администратором." : "Сессия закончилась, войдите снова.");
+      set(null, err.status === 403 ? tr("Аккаунт заблокирован администратором.") : tr("Сессия закончилась, войдите снова."));
     }
     throw err;
   }
@@ -165,7 +166,9 @@ export const me = {
   },
   changePassword: (oldPassword: string, newPassword: string) =>
     authed<{ status: string }>("POST", "/api/auth/password", { old_password: oldPassword, new_password: newPassword }),
-  reserve: (seatId: number, filmId = 1) => authed<Booking>("POST", "/api/bookings", { seat_id: seatId, film_id: filmId }),
+  reserve: (seatId: number, filmId = 1, replaceId?: string) =>
+    authed<Booking>("POST", "/api/bookings", { seat_id: seatId, film_id: filmId, replace_id: replaceId }),
+  release: (id: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/release`),
   booking: (id: string) => authed<Booking>("GET", `/api/bookings/${encodeURIComponent(id)}`),
   handoff: (id: string) => authed<{ ticket: string }>("POST", `/api/bookings/${encodeURIComponent(id)}/handoff`),
   pay: (id: string, code: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/pay`, { code }),

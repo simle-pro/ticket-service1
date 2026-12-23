@@ -1,3 +1,5 @@
+import { tr, translateDetail } from "../../i18n";
+import { locale } from "../../preferences";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../api";
 import { usePoll } from "../../hooks";
@@ -14,7 +16,7 @@ export function useAdminRows<T>(load: () => Promise<T[]>, everyMs = 4000) {
       setError(null);
       setAt(new Date());
     } catch (err) {
-      setError(err instanceof ApiError ? (err.status === 0 ? "Нет связи с сервером" : err.detail) : "Не удалось загрузить");
+      setError(err instanceof ApiError ? (err.status === 0 ? tr("Нет связи с сервером") : translateDetail(err.detail)) : tr("Не удалось загрузить"));
     }
   }, everyMs, true, round);
   return { rows, error, at, reload: () => setRound((n) => n + 1) };
@@ -42,7 +44,7 @@ export function TableShell({
       <div className="table-toolbar">
         {toolbar}
         <span className="muted table-updated">
-          {error ? <span className="form-error">{error}</span> : at ? `Обновлено в ${at.toLocaleTimeString("ru-RU")}` : "Загружаем…"}
+          {error ? <span className="form-error">{error}</span> : at ? tr("Обновлено в {0}", at.toLocaleTimeString(locale())) : tr("Загружаем…")}
         </span>
       </div>
       {note && <p className="table-note" role="status">{note}</p>}

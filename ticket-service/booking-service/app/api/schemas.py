@@ -68,6 +68,10 @@ class ReserveBody(BaseModel):
     film_id: int = Field(default=1, strict=True, ge=1, le=4)
 
 
+class CheckoutBody(ReserveBody):
+    replace_id: UUID | None = None
+
+
 class PaymentBody(BaseModel):
     payment_id: str
 

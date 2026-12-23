@@ -60,6 +60,7 @@ describe("film navigation", () => {
   afterEach(() => {
     act(() => root.unmount());
     auth.logout();
+    sessionStorage.clear();
     history.replaceState(null, "", "#/");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -94,6 +95,18 @@ describe("film navigation", () => {
   });
 
   it("discards late seat data from the previous film and clears the selection", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ token: "session", user: { id: "test", username: "viewer", role: "buyer" } }));
+    await auth.login("viewer", "test-only");
+    vi.spyOn(auth, "refresh").mockResolvedValue();
+    const booking = {
+      id: "a", seat_id: 1, film_id: 2, status: "held" as const, refunded_payment: false,
+      created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600000).toISOString(),
+      paid_at: null, cancelled_at: null,
+    };
+    const reserve = vi.spyOn(me, "reserve").mockResolvedValue(booking);
+    vi.spyOn(me, "bookings").mockImplementation(async () => ({
+      bookings: reserve.mock.calls.length ? [booking] : [], cancel_window_seconds: 1200,
+    }));
     let complete!: (seats: Seat[]) => void;
     const slow = new Promise<Seat[]>(done => { complete = done; });
     const load = vi.spyOn(api, "seats")
@@ -104,16 +117,19 @@ describe("film navigation", () => {
     await navigate(filmHref(2));
     expect(load).toHaveBeenLastCalledWith(2);
     const chair = () => host.querySelector<HTMLButtonElement>(".chair")!;
-    act(() => chair().click());
+    expect(reserve).not.toHaveBeenCalled();
+    await act(async () => chair().click());
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(1, 2);
     expect(chair().getAttribute("aria-pressed")).toBe("true");
     await act(async () => complete([{ id: 1, status: "sold" }]));
     expect(chair().disabled).toBe(false);
     expect(host.querySelector(".stub-film strong")?.textContent).toBe(getFilm(2).title);
-    expect(host.querySelector(".stub-bottom .action-hot")?.textContent).toBe("Забронировать");
+    expect(host.querySelector(".stub-bottom .action-hot")?.textContent).toBe("Получить код");
     await navigate(filmHref(3));
     expect(chair().getAttribute("aria-pressed")).toBe("false");
     expect(host.querySelector(".stub-film strong")?.textContent).toBe(getFilm(3).title);
     await navigate(filmHref(2, 1));
+    expect(reserve).toHaveBeenCalledOnce();
     expect(chair().getAttribute("aria-pressed")).toBe("true");
   });
 });

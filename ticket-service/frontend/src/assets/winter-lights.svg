@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 105" fill="none">
+  <defs>
+    <radialGradient id="glow"><stop stop-color="white" stop-opacity=".8"/><stop offset=".2" stop-color="#ffe4ad" stop-opacity=".44"/><stop offset="1" stop-color="#ffc058" stop-opacity="0"/></radialGradient>
+    <g id="lamp">
+      <rect x="-2.3" y="-1" width="4.6" height="6" rx="1" fill="#513e28"/>
+      <circle cy="8" r="21" fill="url(#glow)"/>
+      <ellipse rx="3.7" ry="5.6" cy="8" fill="#ffde99"/>
+      <ellipse rx="2.6" ry="4" cy="8" fill="#fffbdd"/>
+    </g>
+    <g id="star" stroke="#e2f6ff" stroke-width="1.8" stroke-linecap="round">
+      <path id="spoke" d="M0 0V-14M-4-10 0-6 4-10"/>
+      <use href="#spoke" transform="rotate(60)"/><use href="#spoke" transform="rotate(120)"/>
+      <use href="#spoke" transform="rotate(180)"/><use href="#spoke" transform="rotate(240)"/>
+      <use href="#spoke" transform="rotate(300)"/>
+    </g>
+  </defs>
+  <path d="M18-8Q149 69 310-6Q495 87 666-9" stroke="#413626" stroke-width="2.2"/>
+  <path d="M18-9Q149 68 310-7Q495 86 666-10" stroke="#ffe8b1" opacity=".66"/>
+  <use href="#lamp" transform="translate(55 10) rotate(20)"/>
+  <use href="#lamp" transform="translate(102 24) rotate(-6)"/>
+  <use href="#lamp" transform="translate(158 30) rotate(12)"/>
+  <use href="#lamp" transform="translate(209 27) rotate(-20)"/>
+  <use href="#lamp" transform="translate(264 13) rotate(-7)"/>
+  <use href="#lamp" transform="translate(349 11) rotate(21)"/>
+  <use href="#lamp" transform="translate(406 29) rotate(-8)"/>
+  <use href="#lamp" transform="translate(463 39) rotate(16)"/>
+  <use href="#lamp" transform="translate(522 38) rotate(4)"/>
+  <use href="#lamp" transform="translate(582 27) rotate(-12)"/>
+  <use href="#lamp" transform="translate(634 7) rotate(-26)"/>
+  <path d="M128 28v24M383 23v19M549 34v29" stroke="#d7f1ff" opacity=".8"/>
+  <use href="#star" transform="translate(128 62) scale(.75)"/>
+  <use href="#star" transform="translate(383 51) scale(.65)"/>
+  <use href="#star" transform="translate(549 77)"/>
+</svg>
