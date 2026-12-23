@@ -92,7 +92,8 @@ main.secondary-page { padding: 10px 0 64px; }
 .action-glass { background: #14151880; border-color: #ffffff45; backdrop-filter: blur(12px); }
 .action-glass:hover { background: #ffffff21; }
 .action-hot:active:enabled, .action-glass:active:enabled { transform: scale(.975); }
-@keyframes enter { from { opacity: 0; transform: translateY(14px); } }
+/* Keep titles, posters and purchase controls legible even when animations are suspended. */
+@keyframes enter { from { transform: translateY(6px); } }
 @keyframes ember {
   0%,100% { opacity: 0; }
   19% { opacity: .6; }

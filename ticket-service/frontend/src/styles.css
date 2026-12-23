@@ -132,7 +132,7 @@ h1 {
   animation: rise 180ms ease-out;
 }
 .toast button { border: 0; background: none; color: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 4px 8px; }
-@keyframes rise { from { transform: translateY(12px); opacity: 0; } }
+@keyframes rise { from { transform: translateY(8px); } }
 
 @media (max-width: 520px) {
   .ticket { grid-template-columns: 56px 1fr; }

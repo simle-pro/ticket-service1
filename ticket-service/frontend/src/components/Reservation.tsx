@@ -2,12 +2,12 @@ import { tr } from "../i18n";
 import { Armchair, Clock3, Eye, Ticket, X } from "lucide-react";
 import { ticketPrice, nextShow, seatLabel, type Film } from "../cinema";
 
-import { formatClock, secondsLeft, type Booking } from "../api";
-import { useTick } from "../hooks";
+import { formatClock, type Booking } from "../api";
+import { useSecondsLeft } from "../hooks";
 
 export function HoldClock({ hold }: { hold: Booking }) {
-  useTick(250);
-  return <span className="seat-clock" role="timer" aria-label={tr("До конца брони")}><Clock3 size={16} />{formatClock(secondsLeft(hold))}</span>;
+  const left = useSecondsLeft(hold);
+  return <span className="seat-clock" role="timer" aria-label={tr("До конца брони")}><Clock3 size={16} />{formatClock(left)}</span>;
 }
 
 interface Props {

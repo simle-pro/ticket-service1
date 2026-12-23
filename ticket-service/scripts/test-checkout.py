@@ -30,6 +30,9 @@ def main():
             r = e
         with r:
             assert r.status in expected, (site, req.get_method(), path, r.status)
+            if r.status < 300 and (path in ("/api/bookings", "/api/me/bookings") or
+                                   (req.get_method() == "GET" and path.startswith("/api/bookings/"))):
+                assert re.fullmatch(r"[0-9]{13}", r.headers.get("X-Server-Time-Ms", "")), (site, "server clock")
             return json.load(r) if r.status < 300 else r.status
 
     token = call(7, "/api/auth/guest", body={}, expected=(201,))["token"]

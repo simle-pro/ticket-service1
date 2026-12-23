@@ -59,16 +59,26 @@ export class ApiError extends Error {
   }
 }
 
-// Difference between the server clock and this device, so the countdown follows the server
-// even when the phone's clock is wrong. Taken from the Date header of every answer.
+// Use the clock from booking responses. Other endpoints only have whole-second HTTP Date.
 let clockOffsetMs = 0;
+let preciseClock = false;
 
 export function serverNow(): number {
   return Date.now() + clockOffsetMs;
 }
 
-export function updateClockOffset(dateHeader: string | null, sentAt: number, receivedAt: number): void {
-  if (!dateHeader) return;
+export function updateClockOffset(dateHeader: string | null, sentAt: number, receivedAt: number, serverMs?: string | null): void {
+  const stamp = Number(serverMs);
+  if (Number.isSafeInteger(stamp) && stamp > 0) {
+    // Keep a good estimate while it falls inside this request's round trip.
+    // This avoids jumping a second when requests take different amounts of time.
+    if (!preciseClock || stamp < sentAt + clockOffsetMs || stamp > receivedAt + clockOffsetMs) {
+      clockOffsetMs = stamp - (sentAt + receivedAt) / 2;
+    }
+    preciseClock = true;
+    return;
+  }
+  if (preciseClock || !dateHeader) return;
   const server = Date.parse(dateHeader);
   if (Number.isNaN(server)) return;
   // The header has 1 s precision: +500 ms is the middle of that second.
@@ -77,6 +87,7 @@ export function updateClockOffset(dateHeader: string | null, sentAt: number, rec
 
 export function resetClockOffset(): void {
   clockOffsetMs = 0;
+  preciseClock = false;
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
@@ -93,7 +104,7 @@ export async function request<T>(method: string, path: string, body?: unknown, h
   } catch {
     throw new ApiError(0, "network");
   }
-  updateClockOffset(resp.headers.get("Date"), sentAt, Date.now());
+  updateClockOffset(resp.headers.get("Date"), sentAt, Date.now(), resp.headers.get("X-Server-Time-Ms"));
   const text = await resp.text();
   let data: unknown = null;
   try {
@@ -113,11 +124,13 @@ export const api = {
   seats: (filmId = 1) => request<Seat[]>("GET", `/seats?film_id=${filmId}`),
 };
 
+// The checkout service holds a seat for 10 minutes. Only the server can set the deadline.
+const CHECKOUT_HOLD_SECONDS = 600;
+
 export function secondsLeft(b: Pick<Booking, "expires_at">, now = serverNow()): number {
   const end = Date.parse(b.expires_at);
   if (Number.isNaN(end)) return 0;
-  // rounding (not ceil): the clock estimate is ±0.5 s, so a fresh 300 s hold shows 5:00, not 5:01
-  return Math.max(0, Math.round((end - now) / 1000));
+  return Math.min(CHECKOUT_HOLD_SECONDS, Math.max(0, Math.ceil((end - now) / 1000)));
 }
 
 export function formatClock(totalSeconds: number): string {

@@ -3,6 +3,7 @@ these routes add the account: who booked, and only the owner (or an admin) may s
 
 import asyncio
 import logging
+import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +19,13 @@ from app.upstream import UpstreamDown, body_of
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("auth.bookings")
+
+
+def _timed_response(data: object, status_code: int = 200) -> JSONResponse:
+    # HTTP Date has only second precision and may be cached by the web server.
+    return JSONResponse(content=data, status_code=status_code, headers={
+        "X-Server-Time-Ms": str(time.time_ns() // 1_000_000),
+    })
 
 
 class SeatBody(BaseModel):
@@ -69,7 +77,7 @@ async def reserve(body: SeatBody, user: CurrentUser, svc: Svc) -> JSONResponse:
             await svc.booking.request("POST", f"/internal/bookings/{data['id']}/release",
                                       headers={"X-Team-Token": svc.settings.team_token})
             raise HTTPException(503, "Не удалось сохранить бронь. Попробуйте ещё раз") from None
-    return JSONResponse(status_code=resp.status_code, content=data)
+    return _timed_response(data, resp.status_code)
 
 
 @router.post("/bookings/{booking_id}/release")
@@ -100,7 +108,7 @@ async def get_booking(booking_id: str, request: Request, user: Buyer, svc: Svc) 
         data["payment_code"] = d.get("payment_code")
     result = await svc.payment.json("GET", f"/internal/bookings/{bid}/payment-status", headers=headers)
     data.update(payment_status=result.get("payment_status"), receipt=result.get("receipt") if owner else None)
-    return JSONResponse(content=data)
+    return _timed_response(data)
 
 
 class PayBody(BaseModel):
@@ -182,11 +190,14 @@ async def live_bookings(svc: Services, links: list[UserBooking]) -> list[dict]:
 
 
 @router.get("/me/bookings")
-async def my_bookings(user: CurrentUser, svc: Svc) -> dict:
+async def my_bookings(user: CurrentUser, svc: Svc) -> JSONResponse:
     async with svc.sm() as s:
         links = list(
             await s.scalars(
                 select(UserBooking).where(UserBooking.user_id == user.id).order_by(UserBooking.created_at.desc()).limit(100)
             )
         )
-    return {"bookings": await live_bookings(svc, links), "cancel_window_seconds": svc.settings.cancel_window_seconds}
+    return _timed_response({
+        "bookings": await live_bookings(svc, links),
+        "cancel_window_seconds": svc.settings.cancel_window_seconds,
+    })

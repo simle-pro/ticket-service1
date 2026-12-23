@@ -1,6 +1,6 @@
 import { tr, translateDetail } from "./i18n";
 import { PAYMENTS_ENABLED, seatLabel } from "./cinema";
-import { ApiError, type BookingStatus } from "./api";
+import { ApiError, serverNow, type BookingStatus } from "./api";
 
 export const STATUS_LABEL: Record<BookingStatus, string> = {
   get held() { return PAYMENTS_ENABLED ? tr("Ждёт оплаты") : tr("Забронировано"); },
@@ -25,7 +25,7 @@ export function cancelError(err: unknown): string {
 }
 
 /** Until when a paid ticket can still be returned by its buyer (null: no longer). */
-export function refundUntil(paidAt: string | null, windowSeconds: number, now = Date.now()): number | null {
+export function refundUntil(paidAt: string | null, windowSeconds: number, now = serverNow()): number | null {
   if (!paidAt) return null;
   const until = Date.parse(paidAt) + windowSeconds * 1000;
   return until > now ? until : null;

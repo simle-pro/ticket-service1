@@ -1,8 +1,8 @@
 import { tr } from "../i18n";
 import { Clock3, LogOut, Settings2, Ticket, UserRound, UsersRound } from "lucide-react";
-import { formatClock, secondsLeft } from "../api";
+import { formatClock } from "../api";
 import { auth, type MyBooking } from "../auth";
-import { useTick } from "../hooks";
+import { useSecondsLeft } from "../hooks";
 import { DisplayControls } from "./Preferences";
 import { WalletButton } from "./Wallet";
 import { getFilm } from "../cinema";
@@ -17,6 +17,10 @@ interface Props {
 
 export function Header({ route, username, isAdmin, held }: Props) {
   const current = (page: Route["page"]) => (route.page === page ? "page" : undefined);
+  // A countdown for another film looks like a new hold before the viewer has picked a seat.
+  const displayed = route.page === "hall"
+    ? held.find(b => (b.film_id ?? 1) === Number(route.param))
+    : held.reduce<MyBooking | undefined>((a, b) => !a || Date.parse(b.expires_at) < Date.parse(a.expires_at) ? b : a, undefined);
   return (
     <header className="cinema-header">
       <div className="cinema-width header-inner">
@@ -38,7 +42,7 @@ export function Header({ route, username, isAdmin, held }: Props) {
         <div className="member-side">
           <DisplayControls />
           <WalletButton />
-          {held.length > 0 && <TimerPill held={held} active={(route.page === "checkout" || route.page === "pay") ? route.param : null} />}
+          {displayed && route.page !== "checkout" && route.page !== "pay" && <TimerPill hold={displayed} />}
           {username && <a className="member-btn" href="#/profile" aria-current={current("profile")}
             aria-label={tr("Профиль {0}", username)}>
             <UserRound size={18} /><span>{username}</span>
@@ -50,13 +54,11 @@ export function Header({ route, username, isAdmin, held }: Props) {
   );
 }
 
-function TimerPill({ held, active }: { held: MyBooking[]; active: string | null }) {
-  useTick(500);
-  const soonest = held.reduce((a, b) => Date.parse(a.expires_at) < Date.parse(b.expires_at) ? a : b);
-  const left = secondsLeft(soonest);
-  if (soonest.id === active && held.length === 1) return null;
+function TimerPill({ hold }: { hold: MyBooking }) {
+  const left = useSecondsLeft(hold);
+  if (!left) return null;
   return (
-    <a className="hold-clock" href={`#/checkout/${soonest.id}`} aria-label={tr("До конца брони {0}. Открыть бронь «{1}»", formatClock(left), getFilm(soonest.film_id).title)}>
+    <a className="hold-clock" href={`#/checkout/${hold.id}`} aria-label={tr("До конца брони {0}. Открыть бронь «{1}»", formatClock(left), getFilm(hold.film_id).title)}>
       <Clock3 size={16} />{formatClock(left)}
     </a>
   );

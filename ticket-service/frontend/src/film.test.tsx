@@ -89,7 +89,9 @@ describe("film navigation", () => {
     history.replaceState(null, "", filmHref(4));
     await act(async () => root.render(<App />));
     expect(host.querySelector(".chair-mine-held")).not.toBeNull();
+    expect(host.querySelector(".hold-clock")?.getAttribute("href")).toBe("#/checkout/mine");
     await navigate(filmHref(1));
+    expect(host.querySelector(".hold-clock")).toBeNull();
     expect(host.querySelector(".chair-mine-held")).toBeNull();
     expect(host.querySelector<HTMLButtonElement>(".chair-held")?.disabled).toBe(true);
   });

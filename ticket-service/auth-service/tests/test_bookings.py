@@ -1,8 +1,22 @@
+import time
+
 from tests.conftest import ADMIN, login, signup
 
 
 async def test_buying_needs_an_account(client):
     assert (await client.post("/api/bookings", json={"seat_id": 1})).status_code == 401
+
+
+async def test_booking_responses_include_a_precise_clock_for_the_countdown(client):
+    me = await signup(client, "clock")
+    start = time.time_ns() // 1_000_000
+    reservation = await client.post("/api/bookings", json={"seat_id": 1}, headers=me)
+    assert reservation.status_code == 201
+    details = await client.get(f"/api/bookings/{reservation.json()['id']}", headers=me)
+    tickets = await client.get("/api/me/bookings", headers=me)
+    assert details.status_code == tickets.status_code == 200
+    for result in (reservation, details, tickets):
+        assert start <= int(result.headers["X-Server-Time-Ms"]) <= time.time_ns() // 1_000_000
 
 
 async def test_reserve_pay_and_my_bookings(client, hall, pay):
