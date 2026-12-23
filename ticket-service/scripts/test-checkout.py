@@ -19,7 +19,7 @@ def main():
     def call(site, path, token=None, body=None, expected=(200,)):
         host = f"student{site}.softclub.tj"
         url = f"https://{host}" if opts.live else f"http://127.0.0.1:{opts.port}"
-        headers = {"Host": host, "Content-Type": "application/json"}
+        headers = {"Host": host, "Content-Type": "application/json", "User-Agent": "Parter-Checkout-Test/1.0"}
         if token:
             headers["Authorization"] = "Bearer " + token
         req = Request(url + path, data=json.dumps(body).encode() if body is not None else None, headers=headers)
@@ -28,7 +28,7 @@ def main():
         except HTTPError as e:
             r = e
         with r:
-            assert r.status in expected, (site, req.method, path, r.status)
+            assert r.status in expected, (site, req.get_method(), path, r.status)
             return json.load(r) if r.status < 300 else r.status
 
     token = call(7, "/api/auth/guest", body={}, expected=(201,))["token"]
