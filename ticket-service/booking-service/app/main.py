@@ -42,6 +42,14 @@ def create_app(
                 command_timeout=12,
                 server_settings={"timezone": "UTC"},
             ) as pool,
+            asyncpg.create_pool(
+                config.dsn,
+                min_size=0,
+                max_size=9,  # one coordinator, up to eight competing DB transactions
+                command_timeout=5,
+                max_inactive_connection_lifetime=30,
+                server_settings={"timezone": "UTC", "search_path": "booking_race"},
+            ) as race_pool,
             httpx.AsyncClient(
                 base_url=str(config.payment_service_url),
                 headers={"X-Team-Token": token},
@@ -57,6 +65,7 @@ def create_app(
             app.state.service = service
             app.state.team_token = token.encode()
             app.state.pool = pool
+            app.state.race_pool = race_pool
             worker = asyncio.create_task(sweep(service), name="release-due-seats")
             try:
                 yield

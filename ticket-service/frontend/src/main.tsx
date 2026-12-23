@@ -10,9 +10,27 @@ import "./styles.css";
 import "./cinema.css";
 import "./catalog.css";
 import "./secondary.css";
+import "./demo.css";
+import { auth } from "./auth";
+import { PaymentApp } from "./PaymentApp";
+import { paymentSite, takeHandoff } from "./sites";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+
+async function start() {
+  if (paymentSite) {
+    document.title = "Оплата билета · Партер";
+    const handoff = takeHandoff();
+    if (handoff) {
+      root.render(<main className="secondary-page"><p className="hall-empty">Открываем оплату…</p></main>);
+      try {
+        await auth.exchange(handoff.ticket, handoff.id);
+      } catch {
+        // No active session. PaymentApp offers a safe return to the owner's bookings.
+      }
+    }
+  }
+  root.render(<StrictMode>{paymentSite ? <PaymentApp /> : <App />}</StrictMode>);
+}
+
+void start();

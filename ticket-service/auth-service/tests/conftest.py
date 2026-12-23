@@ -71,4 +71,4 @@ async def login(client, name: str, password: str) -> dict[str, str]:
 
 async def truncate(app) -> None:
     async with app.state.svc.engine.begin() as conn:
-        await conn.execute(text("TRUNCATE user_bookings"))
+        await conn.execute(text("TRUNCATE user_bookings CASCADE"))

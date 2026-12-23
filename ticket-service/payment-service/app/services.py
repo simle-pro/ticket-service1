@@ -35,7 +35,7 @@ class Services:
         log_engine = make_log_engine(settings)
         log_sm = make_sessionmaker(log_engine)
         gateway = GatewayClient(
-            settings.payment_url,
+            "" if settings.demo_enabled else settings.payment_url,
             settings.team_token,
             settings.http_timeout_seconds,
             log_sm,

@@ -31,6 +31,8 @@ class Booking:
     status: str  # held / paid / expired / refunded
     expires_at: datetime
     paid_payment_id: str | None = None
+    payment_code: str | None = None
+    locked: bool = False
 
 
 class MockBooking:
@@ -115,7 +117,23 @@ class MockBooking:
             async with mock.lock:
                 b = find(booking_id)
                 mock._apply_expiry(b)
-                return dump(b)
+                data = dump(b)
+                if b.payment_code is not None:
+                    data["requires_code"] = True
+                return data
+
+        @app.post("/internal/bookings/{booking_id}/verify-code")
+        async def verify_code(booking_id: str, request: Request, x_team_token: str | None = Header(None)):
+            check(x_team_token)
+            b = find(booking_id)
+            mock._apply_expiry(b)
+            if b.status != "held":
+                raise HTTPException(409, "expired")
+            if b.locked:
+                raise HTTPException(429, "rate limited")
+            if (await request.json()).get("code") != b.payment_code:
+                raise HTTPException(403, "invalid")
+            return {"result": "verified"}
 
         @app.post("/internal/bookings/{booking_id}/confirm")
         async def confirm(booking_id: str, request: Request, x_team_token: str | None = Header(None)):

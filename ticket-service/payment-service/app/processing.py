@@ -21,7 +21,7 @@ sees the first one's result. Every change is committed before the caller answers
 import logging
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,7 @@ from app.gateway import REFUNDED as GW_REFUNDED
 from app.gateway import SUCCEEDED as GW_SUCCEEDED
 from app.gateway import GatewayRejected
 from app.http import UpstreamUnavailable
-from app.models import ACTIVE_STATUSES, FAILED, PROCESSING, REFUNDED, SUCCEEDED, Payment
+from app.models import ACTIVE_STATUSES, FAILED, PROCESSING, REFUNDED, SUCCEEDED, DemoWallet, Payment
 from app.services import Services
 
 log = logging.getLogger("payment.processing")
@@ -140,7 +140,20 @@ async def _find_external_for_refund(svc: Services, p: Payment) -> str | None:
     return ext.id if ext else None
 
 
-async def _refund(svc: Services, p: Payment) -> tuple[str, bool]:
+async def _refund(svc: Services, s: AsyncSession, p: Payment) -> tuple[str, bool]:
+    if p.is_demo:
+        # The locked payment transitions to refunded in the same transaction
+        # as this credit. A retry can only mark the booking as refunded.
+        if p.wallet_id is not None:
+            await s.execute(
+                update(DemoWallet)
+                .where(DemoWallet.user_id == p.wallet_id)
+                .values(balance=DemoWallet.balance + p.amount)
+            )
+        p.status = REFUNDED
+        return "refunded_in_demo", True
+    if svc.settings.demo_enabled:
+        return "refund_deferred", False
     if p.external_payment_id is None:
         ext = await _find_external_for_refund(svc, p)
         if ext is None:
@@ -198,7 +211,7 @@ async def _step(
         if p.status == SUCCEEDED and not p.counted and not p.needs_refund:
             return await _confirm(svc, s, p)
         if p.status == SUCCEEDED and p.needs_refund:
-            return await _refund(svc, p)
+            return await _refund(svc, s, p)
         if p.status == REFUNDED and not p.booking_marked_refunded:
             return await _mark_refunded(svc, p)
         return "noop", False

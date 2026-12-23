@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
-from app.db import ADMIN, CancelJob, User, UserBooking
+from app.db import ADMIN, GUEST, CancelJob, User, UserBooking
 from app.deps import AdminUser, Services, Svc, public_user
 from app.upstream import body_of
 
@@ -102,6 +102,8 @@ async def change_user(user_id: str, body: UserPatch, admin: AdminUser, svc: Svc)
         user = await s.get(User, uid, with_for_update=True)
         if user is None:
             raise HTTPException(404, "Пользователь не найден")
+        if user.password_hash == GUEST and body.role == ADMIN:
+            raise HTTPException(400, "Гостевой профиль нельзя назначить администратором")
         if body.role is not None:
             user.role = body.role
         if body.blocked is not None:

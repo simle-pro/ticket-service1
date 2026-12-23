@@ -1,9 +1,11 @@
+import secrets
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.db import BUYER, User
+from app.db import BUYER, GUEST, User
 from app.deps import CurrentUser, Svc, public_user
 from app.security import DUMMY_HASH, hash_password, make_token, verify_password
 
@@ -24,6 +26,16 @@ class LoginBody(BaseModel):
 
 def _session(svc, user: User) -> dict:
     return {"token": make_token(user.id, svc.settings.auth_secret, svc.settings.token_ttl_hours), "user": public_user(user)}
+
+
+@router.post("/guest", status_code=201)
+async def guest(svc: Svc) -> dict:
+    # The prefix is outside the alphabet accepted for registered accounts.
+    name = "Гость-" + secrets.token_hex(10)
+    user = User(username=name, username_key=name.lower(), password_hash=GUEST, role=BUYER)
+    async with svc.sm() as s, s.begin():
+        s.add(user)
+    return {"token": make_token(user.id, svc.settings.auth_secret, 24 * 180), "user": public_user(user)}
 
 
 @router.post("/register", status_code=201)

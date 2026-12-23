@@ -17,6 +17,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 BUYER = "buyer"
 ADMIN = "admin"
+GUEST = "!guest"  # no valid password hash, cannot log in with a password
 
 
 class Base(DeclarativeBase):
@@ -51,6 +52,17 @@ class UserBooking(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (CheckConstraint("film_id BETWEEN 1 AND 4", name="ck_user_booking_film"),)
+
+
+class CheckoutGrant(Base):
+    __tablename__ = "checkout_grants"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("user_bookings.booking_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    redeemed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class CancelJob(Base):

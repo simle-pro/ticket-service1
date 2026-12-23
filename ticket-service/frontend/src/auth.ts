@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { ApiError, request, type Booking } from "./api";
+import { ApiError, request, type Booking, type Wallet, type RaceResult } from "./api";
+import { paymentSite } from "./sites";
 
 export type Role = "buyer" | "admin";
 
@@ -7,6 +8,7 @@ export interface User {
   id: string;
   username: string;
   role: Role;
+  guest?: boolean;
   blocked: boolean;
   created_at: string | null;
 }
@@ -14,16 +16,20 @@ export interface User {
 interface Session {
   token: string;
   user: User;
+  bookingId?: string;
 }
 
-const KEY = "partner.session.v1";
+const KEY = paymentSite ? "parter.payment.v1" : "partner.session.v1";
+const GUEST_KEY = "parter.guest.v1";
+const storage = () => paymentSite ? sessionStorage : localStorage;
+let creatingGuest: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 let session: Session | null = load();
 let lastReason: string | null = null;
 
-function load(): Session | null {
+function load(key = KEY): Session | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = storage().getItem(key);
     const s = raw ? (JSON.parse(raw) as Session) : null;
     return s && typeof s.token === "string" && s.user ? s : null;
   } catch {
@@ -32,18 +38,45 @@ function load(): Session | null {
 }
 
 function set(next: Session | null, reason: string | null = null): void {
+  const previous = session;
   session = next;
   lastReason = reason;
   try {
-    if (next) localStorage.setItem(KEY, JSON.stringify(next));
-    else localStorage.removeItem(KEY);
+    if (next) {
+      storage().setItem(KEY, JSON.stringify(next));
+      // Return to the same guest wallet after signing out of an optional account.
+      if (!paymentSite && next.user.guest) localStorage.setItem(GUEST_KEY, JSON.stringify(next));
+    } else {
+      storage().removeItem(KEY);
+      if (!paymentSite && previous?.user.guest) localStorage.removeItem(GUEST_KEY);
+    }
   } catch {
     // storage unavailable: the session lives until the tab is closed
   }
   listeners.forEach((l) => l());
 }
 
+async function beginGuest() {
+  if (session) return;
+  const guest = load() ?? load(GUEST_KEY) ?? await request<Session>("POST", "/api/auth/guest");
+  if (!session) set(guest);
+}
+
 export const auth = {
+  async guest() {
+    if (session || paymentSite) return;
+    // StrictMode, repeated clicks and concurrent tabs must not create competing cards.
+    creatingGuest ??= (navigator.locks ? navigator.locks.request(KEY, beginGuest) : beginGuest())
+      .finally(() => { creatingGuest = undefined; });
+    return creatingGuest;
+  },
+  async exchange(ticket: string, bookingId: string) {
+    if (!paymentSite) return;
+    set(null);
+    const s = await request<Session>("POST", "/api/auth/exchange", { ticket });
+    if (s.bookingId !== bookingId) throw new ApiError(403, "Ссылка не соответствует брони");
+    set(s);
+  },
   get: () => session,
   subscribe(l: () => void) {
     listeners.add(l);
@@ -77,7 +110,7 @@ export const auth = {
   },
 };
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && !paymentSite) {
   window.addEventListener("storage", (e) => {
     if (e.key === KEY) {
       session = load();
@@ -134,7 +167,11 @@ export const me = {
     authed<{ status: string }>("POST", "/api/auth/password", { old_password: oldPassword, new_password: newPassword }),
   reserve: (seatId: number, filmId = 1) => authed<Booking>("POST", "/api/bookings", { seat_id: seatId, film_id: filmId }),
   booking: (id: string) => authed<Booking>("GET", `/api/bookings/${encodeURIComponent(id)}`),
-  pay: (id: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/pay`),
+  handoff: (id: string) => authed<{ ticket: string }>("POST", `/api/bookings/${encodeURIComponent(id)}/handoff`),
+  pay: (id: string, code: string) => authed<Booking>("POST", `/api/bookings/${encodeURIComponent(id)}/pay`, { code }),
+  wallet: () => authed<Wallet>("GET", "/api/wallet"),
+  topUp: (amount: number, request_id: string) => authed<Wallet>("POST", "/api/wallet/top-up", { amount, request_id }),
+  race: () => authed<RaceResult>("POST", "/api/race"),
 };
 
 export interface AdminBooking extends Booking {

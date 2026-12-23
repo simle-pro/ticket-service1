@@ -42,6 +42,9 @@ async def payment_webhook(request: Request) -> JSONResponse:
     if not token_ok(svc.settings.team_token, request.headers.get("x-team-token")):
         return await answer(401, "invalid token", authorized=False)
 
+    if svc.settings.demo_enabled:
+        return await answer(409, "external webhooks disabled in demo mode")
+
     try:
         data = json.loads(raw)
     except ValueError:

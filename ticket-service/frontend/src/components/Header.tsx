@@ -1,21 +1,20 @@
-import { Clock3, LogOut, MapPin, Settings2, Ticket, UserRound } from "lucide-react";
+import { Clock3, LogOut, Settings2, Ticket, UserRound, UsersRound } from "lucide-react";
 import { formatClock, secondsLeft } from "../api";
 import { auth, type MyBooking } from "../auth";
 import { useTick } from "../hooks";
+import { WalletButton } from "./Wallet";
 import { getFilm } from "../cinema";
-import { filmHref, loginHref, type Route } from "../route";
+import { type Route } from "../route";
 
 interface Props {
   route: Route;
   username: string | null;
   isAdmin: boolean;
   held: MyBooking[];
-  selected?: number | null;
 }
 
-export function Header({ route, username, isAdmin, held, selected }: Props) {
+export function Header({ route, username, isAdmin, held }: Props) {
   const current = (page: Route["page"]) => (route.page === page ? "page" : undefined);
-  const signIn = route.page === "hall" ? loginHref(filmHref(Number(route.param), selected)) : "#/login";
   return (
     <header className="cinema-header">
       <div className="cinema-width header-inner">
@@ -24,20 +23,23 @@ export function Header({ route, username, isAdmin, held, selected }: Props) {
         </a>
         <nav aria-label="Разделы">
           <a className="hall-link" href="#/" aria-current={current("hall") ?? current("catalog")}>Афиша</a>
-          <a href={username ? "#/my" : loginHref("#/my")} aria-label="Мои билеты" aria-current={current("my")}>
+          <a href="#/my" aria-label="Мои билеты" aria-current={current("my")}>
             <Ticket size={21} /><span>Мои билеты</span>
+          </a>
+          <a className="race-link" href="#/race" aria-label="Проверка брони для 300 покупателей" aria-current={current("race")}>
+            <UsersRound size={20} /><span>Проверка</span> 300
           </a>
           {isAdmin && <a href="#/admin" aria-label="Управление" aria-current={current("admin")}>
             <Settings2 size={21} /><span>Управление</span>
           </a>}
         </nav>
         <div className="member-side">
-          <span className="cinema-city"><MapPin size={17} />Душанбе</span>
+          <WalletButton />
           {held.length > 0 && <TimerPill held={held} active={route.page === "checkout" ? route.param : null} />}
-          <a className="member-btn" href={username ? "#/profile" : signIn} aria-current={current(username ? "profile" : "login")}
-            aria-label={username ? `Профиль ${username}` : "Войти"}>
-            <UserRound size={18} /><span>{username ?? "Войти"}</span>
-          </a>
+          {username && <a className="member-btn" href="#/profile" aria-current={current("profile")}
+            aria-label={`Профиль ${username}`}>
+            <UserRound size={18} /><span>{username}</span>
+          </a>}
           {username && <button className="signout" type="button" aria-label="Выйти" title="Выйти" onClick={() => auth.logout()}><LogOut size={19} /></button>}
         </div>
       </div>

@@ -414,3 +414,157 @@ async def test_invalid_film_never_falls_back_to_first_film(hall):
     for value in ["0", "5", "not-a-film"]:
         assert (await hall.client.get("/seats", params={"film_id": value})).status_code == 422
     assert await hall.seat(1) == "free"
+
+
+async def reserve_for_checkout(hall, seat_id=1, film_id=1):
+    response = await hall.client.post(
+        "/internal/bookings", json={"seat_id": seat_id, "film_id": film_id}, headers=TOKEN
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+async def test_checkout_code_contract_and_visibility(hall, monkeypatch):
+    client = hall.client
+    monkeypatch.setattr("app.application.service.randbelow", lambda _: 42)
+    assert (await client.post("/internal/bookings", json={"seat_id": 1})).status_code == 401
+    await client.post("/test/reset", headers=TOKEN, json={"seats": 3, "hold_seconds": 10})
+    booking = await reserve_for_checkout(hall, film_id=3)
+    bid = booking["id"]
+    path = f"/internal/bookings/{bid}"
+    assert booking["film_id"] == 3 and booking["payment_code"] == "0000000042"
+    details = (await client.get(path + "/details", headers=TOKEN)).json()
+    assert details["payment_code"] == booking["payment_code"]
+    assert datetime.fromisoformat(booking["expires_at"]) - datetime.fromisoformat(
+        details["created_at"]
+    ) == timedelta(minutes=10)
+    public = (await client.get(f"/bookings/{bid}")).json()
+    assert set(public) == {"id", "seat_id", "film_id", "status", "expires_at"}
+    assert (await client.get(path, headers=TOKEN)).json() == {**public, "requires_code": True}
+    assert "payment_code" not in (await client.get("/internal/bookings", headers=TOKEN)).json()[0]
+    assert (await client.get(path + "/details")).status_code == 401
+    check = path + "/verify-code"
+    data = {"code": booking["payment_code"]}
+    assert (await client.post(check, json=data)).status_code == 401
+    assert (await client.post(check, json=data, headers=TOKEN)).json() == {"result": "verified"}
+    missing = f"/internal/bookings/{uuid4()}/verify-code"
+    assert (await client.post(missing, json=data, headers=TOKEN)).status_code == 404
+    legacy = await hall.reserve(2)
+    legacy_check = f"/internal/bookings/{legacy['id']}/verify-code"
+    assert (await client.post(legacy_check, json=data, headers=TOKEN)).status_code == 409
+
+
+async def test_active_codes_are_unique_and_retry_collisions(hall, monkeypatch):
+    draws = iter([12, 12, 13])
+    monkeypatch.setattr("app.application.service.randbelow", lambda _: next(draws))
+    first, second = await asyncio.gather(
+        reserve_for_checkout(hall, film_id=1), reserve_for_checkout(hall, film_id=2)
+    )
+    assert {first["payment_code"], second["payment_code"]} == {"0000000012", "0000000013"}
+    path = f"/internal/bookings/{first['id']}/verify-code"
+    wrong = {"code": second["payment_code"]}
+    assert (await hall.client.post(path, json=wrong, headers=TOKEN)).status_code == 403
+    assert (
+        await hall.client.post(path, json={"code": "１２３４５６７８９０"}, headers=TOKEN)
+    ).status_code == 403
+    assert (await hall.client.post(path, json={"code": 12}, headers=TOKEN)).status_code == 403
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await hall.pool.execute(
+            "UPDATE bookings SET payment_code=$1 WHERE id=$2",
+            first["payment_code"],
+            UUID(second["id"]),
+        )
+
+
+async def test_code_attempts_are_serialized_with_temporary_lockout(hall):
+    booking = await reserve_for_checkout(hall)
+    path = f"/internal/bookings/{booking['id']}/verify-code"
+    correct = booking["payment_code"]
+    wrong = f"{(int(correct) + 1) % 10_000_000_000:010d}"
+
+    async def check(code):
+        return (await hall.client.post(path, json={"code": code}, headers=TOKEN)).status_code
+
+    attempts = await asyncio.gather(*(check(wrong) for _ in range(9)))
+    assert Counter(attempts) == {403: 5, 429: 4}
+    assert await check(correct) == 429
+    await hall.pool.execute("UPDATE bookings SET code_blocked_until=now()-interval '1s'")
+    assert await check(correct) == 200
+    assert await hall.status(booking["id"]) == "held"
+
+
+@pytest.mark.parametrize("transition", ["cancel", "confirm", "expire", "release_due", "refund"])
+async def test_inactive_code_is_cleared_and_cannot_be_reused(hall, transition, monkeypatch):
+    draws = iter([314159, 314159, 271828])
+    monkeypatch.setattr("app.application.service.randbelow", lambda _: next(draws))
+    booking = await reserve_for_checkout(hall)
+    bid = booking["id"]
+    path = f"/internal/bookings/{bid}"
+    client = hall.client
+    if transition == "cancel":
+        assert (await client.post(path + "/cancel", json={}, headers=TOKEN)).status_code == 200
+    elif transition == "confirm":
+        assert await hall.confirm(bid, "test-charge") == "paid"
+    elif transition == "refund":
+        await hall.refund(bid, "test-refund")
+    else:
+        await hall.expire_hold(bid)
+        if transition == "release_due":
+            assert await hall.seat() == "free"
+    data = {"code": booking["payment_code"]}
+    assert (await client.post(path + "/verify-code", headers=TOKEN, json=data)).status_code == 409
+    assert "payment_code" not in (await client.get(path + "/details", headers=TOKEN)).json()
+    assert await hall.pool.fetchval("SELECT payment_code IS NULL FROM bookings")
+    assert await hall.seat() == ("sold" if transition == "confirm" else "free")
+    next_booking = await reserve_for_checkout(hall, seat_id=2)
+    assert next_booking["payment_code"] == "0000271828"
+    assert (await client.post(path + "/verify-code", headers=TOKEN, json=data)).status_code == 409
+
+
+async def test_upgrade_legacy_six_digit_checkout(hall):
+    await hall.pool.execute(
+        """ALTER TABLE bookings DROP CONSTRAINT ck_booking_code_v10;
+           ALTER TABLE bookings ADD CHECK (
+               payment_code IS NULL OR
+               (status = 'held' AND requires_code AND payment_code ~ '^[0-9]{6}$')
+           )"""
+    )
+    await hall.pool.execute(
+        """INSERT INTO bookings (id, seat_id, status, expires_at, is_active, created_at,
+                                 requires_code, payment_code)
+           VALUES ($1, 2, 'held', now()+interval '5 min', true, now(), true, '012345')""",
+        uuid4(),
+    )
+    await initialize(hall.pool, 300)
+    assert await hall.pool.fetchval("SELECT payment_code FROM bookings") == "0000012345"
+    assert await hall.pool.fetchval("SELECT count(*) FROM issued_codes") == 1
+    with pytest.raises(asyncpg.CheckViolationError):
+        await hall.pool.execute("UPDATE bookings SET payment_code='123456'")
+
+
+async def test_race_is_authenticated_isolated_and_rate_limited(hall):
+    held = await reserve_for_checkout(hall)
+    before = await hall.pool.fetch("SELECT * FROM bookings")
+    calls = len(hall.payments.calls)
+    assert (await hall.client.post("/internal/race")).status_code == 401
+    await hall.pool.execute("UPDATE booking_race.settings SET last_race_at = NULL")
+    responses = await asyncio.gather(
+        *(hall.client.post("/internal/race", headers=TOKEN) for _ in range(2))
+    )
+    assert sorted(res.status_code for res in responses) == [200, 429]
+    result = next(res.json() for res in responses if res.status_code == 200)
+    assert 1 <= result.pop("winner") <= 300
+    assert 0 < result.pop("duration_ms") < 10000
+    assert result == {
+        "attempts": 300,
+        "reserved": 1,
+        "paid": 1,
+        "conflicts": 299,
+        "errors": 0,
+        "seat_id": 1,
+    }
+    assert (await hall.client.post("/internal/race", headers=TOKEN)).status_code == 429
+    assert await hall.pool.fetch("SELECT * FROM bookings") == before
+    assert await hall.status(held["id"]) == "held"
+    assert await hall.seat() == "held"
+    assert len(hall.payments.calls) == calls

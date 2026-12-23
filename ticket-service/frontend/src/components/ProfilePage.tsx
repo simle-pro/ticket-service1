@@ -34,13 +34,13 @@ export function ProfilePage({ user, items, loaded }: Props) {
       <h1>Профиль</h1>
       <div className="profile-card">
         <div className="profile-identity">
-          <span className="avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span>
+          <span className="avatar" aria-hidden="true">{user.guest ? "Г" : user.username.charAt(0).toUpperCase()}</span>
           <div>
             <p className="profile-name">
-              {user.username}
+              {user.guest ? "Гость" : user.username}
               <span className={`role-badge${user.role === "admin" ? "" : " role-badge--buyer"}`}>{user.role === "admin" ? "админ" : "покупатель"}</span>
             </p>
-            {user.created_at && <p className="muted">С нами с {new Date(user.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</p>}
+            {user.guest ? <p className="muted">Билеты и чеки доступны в этом браузере.</p> : user.created_at && <p className="muted">С нами с {new Date(user.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</p>}
           </div>
         </div>
         <dl className="profile-stats">
@@ -79,7 +79,7 @@ export function ProfilePage({ user, items, loaded }: Props) {
                     </ul>
                   </div>
                   <span className="history-actions">
-                    {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={`#/checkout/${b.id}`}>Открыть</a>}
+                    {(b.status === "held" || b.status === "paid") && <a className="link-btn" href={`#/checkout/${b.id}`}>{b.status === "paid" ? "Открыть чек" : "Открыть"}</a>}
                     <code title={b.id}>{b.id.slice(0, 8)}</code>
                   </span>
                 </li>
@@ -89,7 +89,11 @@ export function ProfilePage({ user, items, loaded }: Props) {
         )}
         <p className="muted history-note">Брони, удалённые при сбросе зала администратором, из истории пропадают.</p>
       </div>
-      <PasswordForm />
+      {user.guest ? <aside className="profile-password form">
+        <h2>Гостевой режим</h2>
+        <p className="muted">Карта и история привязаны к этому браузеру. Если очистить данные сайта, доступ к ним пропадёт.</p>
+        <a className="btn" href="#/login">Войти в другой аккаунт</a>
+      </aside> : <PasswordForm />}
     </section>
   );
 }

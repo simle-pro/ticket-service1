@@ -1,0 +1,159 @@
+/* Guest navigation and the demo wallet */
+.cinema-header .race-link { gap: 5px; }
+.cinema-header nav a { white-space: nowrap; }
+.cinema-header .wallet-button {
+  display: flex; align-items: center; gap: 9px; white-space: nowrap; font-weight: 500;
+  min-height: 41px; padding: 0 12px 0 15px; color: #fff; background: #1d1e23;
+  border-radius: 24px; border: 1px solid #ffffff18; cursor: pointer; transition: background .15s;
+}
+.cinema-header .wallet-button:hover { background: #2d2e33; }
+.wallet-button svg:first-child { color: #ff8966; }
+.wallet-button svg:last-child { color: #ff8966; }
+.header-inner > .member-side:nth-child(2) { margin-left: auto; }
+.guest-error { margin: 14px; text-align: center; color: #ff968d; }
+.card-dialog {
+  width: min(415px, 94vw); border: 1px solid #33353b; border-radius: 24px;
+  background: var(--surface); padding: 0; box-shadow: 0 20px 80px #0006;
+}
+.card-dialog::backdrop { background: #07080cbb; backdrop-filter: blur(7px); }
+.card-content { padding: clamp(19px, 5vw, 25px); display: grid; gap: 19px; }
+.card-head, .demo-card strong, .card-dialog .form-ok { display: flex; gap: 8px; align-items: center; }
+.card-dialog .card-head { justify-content: space-between; }
+.card-head button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 5px; display: grid; }
+.card-head button:hover { color: white; }
+.demo-card {
+  position: relative; isolation: isolate; overflow: hidden; display: grid; padding: 22px; gap: 17px;
+  background: radial-gradient(ellipse at 115% 110%, #ff7439, #c5381a 25%, transparent 66%), linear-gradient(135deg, #442523, #191419 63%);
+  box-shadow: inset 0 0 0 1px #ffffff18; border-radius: 19px; color: white;
+}
+.demo-card::after {
+  content: ""; position: absolute; inset: -70% -45% -75% 38%; transform: rotate(29deg); z-index: -1;
+  background: repeating-radial-gradient(ellipse at center, transparent 0 10px, #ffd1bb26 11px, transparent 12px);
+}
+.demo-card strong { font: 700 .98rem var(--display); letter-spacing: -.04em; }
+.demo-card span { font-size: .8rem; color: #dfd5d5; }
+.demo-card b { display: block; font: 500 clamp(1rem, 4vw, 1.25rem)/1.45 var(--display); letter-spacing: -.04em; }
+.demo-card small { font-variant-numeric: tabular-nums; letter-spacing: .11em; }
+.card-dialog .form { gap: 13px; }
+.top-up-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.top-up-options button { cursor: pointer; border-radius: 9px; background: #212328; border: 1px solid #36383f; padding: 8px 0; font-size: .9rem; }
+.top-up-options button[aria-pressed="true"], .top-up-options button:hover { border-color: #ff835d6b; color: var(--hot); background: #ff572e10; }
+
+/* Booking, payment and receipt */
+.secondary-page .checkout-body { grid-template-columns: minmax(0, 1fr); }
+.secondary-page .ticket-art p { color: #d2d2d9; font-size: .9rem; margin-top: 6px; }
+.checkout-clock { display: inline-flex; align-items: center; gap: 7px; color: var(--hot); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.copy-code {
+  display: grid; width: 100%; padding: 17px; gap: 7px; background: #0f1014; border: 1px dashed #494b55;
+  border-radius: 13px; justify-items: center; margin-top: 6px;
+}
+.copy-code input {
+  width: 100%; min-width: 0; border: 0; background: transparent; padding: 0; text-align: center; color: white;
+  font: 500 clamp(1.14rem, 2.4vw, 1.58rem)/1.25 var(--display); font-variant-numeric: tabular-nums; letter-spacing: .11em;
+}
+.copy-code button {
+  display: flex; align-items: center; justify-content: center; background: none; border: 0; gap: 8px; color: var(--hot);
+  font-size: .9rem; cursor: pointer; padding: 5px 10px;
+}
+.copy-code button:hover { color: #ffae94; }
+.copy-code button[data-copied=true] { color: var(--ok); }
+.payment-card { display: flex; gap: 11px; width: 100%; align-items: center; margin-top: 6px; padding: 15px; border-radius: 13px; background: #212328; font-size: .87rem; }
+.payment-card > svg { color: var(--hot); flex: none; }
+.payment-card > div { display: grid; gap: 1px; text-align: left; color: var(--muted); }
+.payment-card strong { color: white; font-size: .95rem; }
+.payment-card button { margin-left: auto; }
+.secondary-page .payment-form { margin-block: 6px; width: 100%; text-align: left; }
+.secondary-page .payment-form input { text-align: center; letter-spacing: .18em; font-weight: 600; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.secondary-page .payment-form input::placeholder { font-size: .98rem; font-weight: 400; letter-spacing: 0; }
+.secondary-page .checkout--paid .result-icon { margin: 0; width: 43px; height: 43px; }
+.secondary-page .checkout--paid .checkout-body { padding: clamp(25px, 3vw, 38px); }
+.secondary-page .receipt { width: 100%; padding-top: 7px; }
+.receipt > div, .race-report dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-block: 5px; font-size: .87rem; }
+.receipt dt, .race-report dt { text-align: left; color: var(--muted); }
+.receipt dd, .race-report dd { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.receipt > div:nth-child(3), .receipt > div:nth-child(4) { display: grid; gap: 2px; padding-block: 5px; }
+.receipt > div:nth-child(3) dd, .receipt > div:nth-child(4) dd { text-align: left; font: .79rem/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+.receipt > div:last-child { margin-top: 10px; padding: 13px 0 0; border-top: 1px dashed #484a51; font-size: 1.11rem; }
+.receipt > div:last-child dd { font-weight: 600; }
+.secondary-page .checkout--paid .checkout-actions { margin-top: 4px; }
+.secondary-page .checkout--paid .checkout-return { font-size: .8rem; }
+.secondary-page .checkout--paid .checkout-actions .btn { padding-inline: 14px; }
+
+/* One visible dot per test buyer. Only the reported winner is highlighted. */
+.secondary-page .race-page { max-width: 988px; }
+.race-page .back-link { margin-bottom: 24px; }
+.secondary-page .race-page .lead { max-width: 72ch; }
+.race-panel {
+  display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: clamp(22px, 5vw, 62px);
+  border: 1px solid var(--line); background: var(--surface); padding: clamp(24px, 4vw, 46px); border-radius: 22px;
+}
+.race-dots { display: grid; grid-template-columns: repeat(20, 1fr); gap: clamp(4px, .63vw, 10px); }
+.race-dots i { aspect-ratio: 1; background: #53555e; border-radius: 50%; transition: background .28s; }
+.race-dots[data-complete=true] i { background: #383b42; }
+.race-dots i[data-winner=true] { background: var(--ok); box-shadow: 0 0 0 3px #7bdeae3d, 0 0 16px var(--ok); }
+.race-dots[data-busy=true] i { animation: testing .76s ease-in-out alternate infinite; }
+.race-dots[data-busy=true] i:nth-child(3n) { animation-delay: -.18s; }
+.race-dots[data-busy=true] i:nth-child(7n) { animation-delay: -.46s; }
+@keyframes testing { to { background: var(--hot); } }
+.race-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 20px; font-size: .87rem; color: var(--muted); }
+.race-key span + span, .race-report .race-ok, .race-report .race-ok svg { color: var(--ok); }
+.race-report .race-issue, .race-report .race-issue svg { color: var(--danger); }
+.race-report { display: grid; gap: 20px; }
+.race-report dl > div { font-size: .94rem; border-bottom: 1px solid var(--line); padding-block: 8px; }
+.race-report .btn:disabled svg { animation: spin 1s linear infinite; }
+
+@media (max-width: 1230px) {
+  .header-inner:has(.signout) { gap: 24px; }
+  .cinema-header:has(.signout) nav a:not(.hall-link) span { display: none; }
+  .cinema-header:has(.signout) nav svg { display: block; }
+}
+@media (max-width: 810px) {
+  .race-panel { grid-template-columns: 1fr; }
+  .race-view { max-width: 380px; width: 100%; justify-self: center; }
+  .race-dots { gap: 7px; }
+  .cinema-header:has(.signout) .member-btn span { display: none; }
+  .cinema-header:has(.signout) .member-btn { padding-inline: 10px; }
+}
+@media (max-width: 660px) {
+  .cinema-header .wallet-button { min-height: 37px; gap: 5px; padding-inline: 10px; font-size: .83rem; }
+  .cinema-header .race-link { font-size: .8rem; gap: 3px; }
+  .cinema-header .header-inner, .cinema-header nav, .cinema-header .member-side { gap: 13px; }
+  .cinema-header:has(.signout) .wordmark, .cinema-header:has(.hold-clock) .wordmark { font-size: 0; gap: 0; }
+  .cinema-header:has(.signout) .wallet-button span { display: none; }
+  .cinema-header:has(.signout) .signout { margin-left: -9px; }
+  .secondary-page .checkout--paid .checkout-body { padding: 20px 17px; }
+  .secondary-page .ticket-art p { font-size: .8rem; }
+  .secondary-page .ticket-art { min-height: 115px; }
+  .race-panel { padding: 20px; }
+  .race-dots { gap: 5px; }
+  .race-key { font-size: .78rem; }
+  .race-report { gap: 14px; }
+}
+@media (max-width: 440px) {
+  .cinema-header .header-inner { width: 93%; }
+  .header-inner .wordmark { font-size: 16px; }
+  .cinema-header .wallet-button { gap: 4px; padding-inline: 8px; font-size: .78rem; }
+  .cinema-header:has(.signout) .hold-clock { display: none; }
+  .cinema-header .member-side:has(.signout) .member-btn { border: 0; width: auto; padding: 0; }
+  .payment-card { gap: 8px; padding: 12px; font-size: .81rem; }
+  .payment-card > svg { width: 19px; }
+  .receipt > div:nth-child(3) dd, .receipt > div:nth-child(4) dd { font-size: .72rem; }
+  .secondary-page .checkout--paid .checkout-actions .btn { font-size: .86rem; padding-inline: 12px; }
+}
+@media (max-width: 390px) {
+  .cinema-header:has(nav) .wordmark { font-size: 0; gap: 0; }
+  .cinema-header .header-inner, .cinema-header nav, .cinema-header .member-side { gap: 10px; }
+  .cinema-header:has(.hold-clock) .wallet-button svg:first-child { display: none; }
+  .secondary-page .payment-card > svg { display: none; }
+}
+@media print {
+  body:has(.receipt), body:has(.receipt) * { background: white !important; color: black !important; box-shadow: none !important; }
+  body:has(.receipt) :is(.cinema-header, .toast-region, .checkout-actions, .checkout-return, .back-link, .result-icon, .ticket-art img, .panel-error),
+  .secondary-page .ticket-art::after, .ticket-strip::before, .ticket-strip::after { display: none !important; }
+  body:has(.receipt) main.secondary-page { width: 100%; padding: 0; }
+  .secondary-page .checkout--paid { margin: 0 auto; max-width: 420px; }
+  .secondary-page .checkout--paid .checkout-ticket { grid-template-columns: 1fr; border: 1px solid #444; break-inside: avoid; }
+  .secondary-page .ticket-strip { border: 0; border-bottom: 1px dashed #333; }
+  .secondary-page .ticket-art { min-height: 0; }
+  .secondary-page .receipt > div:nth-child(3) dd, .secondary-page .receipt > div:nth-child(4) dd { font-size: 9pt; }
+}

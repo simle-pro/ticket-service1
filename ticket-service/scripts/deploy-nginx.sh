@@ -16,11 +16,14 @@ env_get() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 
 say "1. Проверка .env"
 [ -f .env ] || fail "нет .env. Сделайте: cp .env.example .env && chmod 600 .env, затем заполните значения (docs/DEPLOY.md)."
 chmod 600 .env
-for key in TEAM_TOKEN PAYMENT_URL POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD AUTH_DB_PASSWORD AUTH_SECRET; do
+for key in TEAM_TOKEN POSTGRES_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD AUTH_DB_PASSWORD AUTH_SECRET ADMIN_PASSWORD; do
     value=$(env_get "$key")
     [ -n "$value" ] || fail "$key пустой в .env"
-    case "$value" in dev-only-*|change-me) fail "$key в .env — тестовое значение из примера, замените его" ;; esac
+    case "$value" in dev-only-*|change-me|12345677) fail "$key в .env — тестовое значение из примера, замените его" ;; esac
 done
+if [ "$(env_get PAYMENT_DEMO)" != true ] && [ -z "$(env_get PAYMENT_URL)" ]; then
+    fail "Укажите PAYMENT_DEMO=true либо настройте внешний шлюз"
+fi
 PORT=$(env_get HTTP_PORT); PORT=${PORT:-8080}
 echo "ok, стек будет слушать 127.0.0.1:$PORT"
 
@@ -31,7 +34,7 @@ if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q . && ! docker compose ps --st
 fi
 NGINX_DIR=/etc/nginx/sites-available; ENABLED=/etc/nginx/sites-enabled
 [ -d "$NGINX_DIR" ] || { NGINX_DIR=/etc/nginx/conf.d; ENABLED=""; }
-others=$(sudo grep -rlE "server_name[^;]*(student7|student8)\.softclub\.tj" /etc/nginx 2>/dev/null \
+others=$(sudo grep -rlE "server_name[^;]*(student7|student8)\.softclub\.tj" /etc/nginx/conf.d /etc/nginx/sites-enabled 2>/dev/null \
     | grep -v "/$SITE\$" || true)
 if [ -n "$others" ]; then
     echo "Эти конфиги nginx уже обслуживают наши домены (старые проекты):"
@@ -59,11 +62,26 @@ check "student7 reset без токена"  401 -H "Host: student7.softclub.tj" 
 check "student8 webhook без токена" 401 -H "Host: student8.softclub.tj" -H "Content-Type: application/json" -X POST -d '{}' "$L/webhooks/payment"
 check "student8 /seats закрыт"     404 -H "Host: student8.softclub.tj" "$L/seats"
 check "student7 /api без входа"    401 -H "Host: student7.softclub.tj" "$L/api/auth/me"
-check "student8 /api закрыт"      404 -H "Host: student8.softclub.tj" "$L/api/auth/me"
+check "student8 GET / (оплата)"   200 -H "Host: student8.softclub.tj" "$L/"
+check "student8 профиль закрыт"      404 -H "Host: student8.softclub.tj" "$L/api/auth/me"
 [ "$FAILED" = 0 ] || fail "стек отвечает не так, как ждали: docker compose logs --tail=100"
 
 say "5. Сайт nginx"
-sed "s/__PORT__/$PORT/g" deploy/nginx/ticket-service.conf | sudo tee "$NGINX_DIR/$SITE" >/dev/null
+if sudo test -f "$NGINX_DIR/$SITE"; then
+    echo "Сохранена действующая конфигурация nginx. Для смены порта обновите её отдельно."
+else
+    render_site() {
+        if sudo test -f /etc/letsencrypt/live/student7.softclub.tj/fullchain.pem &&
+           sudo test -f /etc/letsencrypt/live/student8.softclub.tj/fullchain.pem; then
+            for domain in $DOMAINS; do
+                sed -e "s/__PORT__/$PORT/g" -e "s/__DOMAIN__/$domain/g" deploy/nginx/checkout-https.conf
+            done
+        else
+            sed "s/__PORT__/$PORT/g" deploy/nginx/ticket-service.conf
+        fi
+    }
+    render_site | sudo tee "$NGINX_DIR/$SITE" >/dev/null
+fi
 [ -z "$ENABLED" ] || sudo ln -sf "$NGINX_DIR/$SITE" "$ENABLED/$SITE"
 sudo nginx -t
 sudo systemctl reload nginx 2>/dev/null || sudo nginx -s reload
@@ -74,6 +92,7 @@ FAILED=0
 check "https://student7 /seats"           200 "https://student7.softclub.tj/seats"
 check "https://student7 / (фронт)"        200 "https://student7.softclub.tj/"
 check "https://student7 /internal закрыт" 404 -X POST "https://student7.softclub.tj/internal/reset"
+check "https://student8 / (оплата)"      200 "https://student8.softclub.tj/"
 check "https://student8 webhook без токена" 401 -H "Content-Type: application/json" -X POST -d '{}' "https://student8.softclub.tj/webhooks/payment"
 if [ "$FAILED" = 0 ]; then
     say "Готово: https://student7.softclub.tj (основной) и https://student8.softclub.tj"

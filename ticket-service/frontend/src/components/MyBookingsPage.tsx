@@ -6,6 +6,7 @@ import { useTick } from "../hooks";
 import { filmHref } from "../route";
 import { refundUntil, STATUS_LABEL } from "../messages";
 import { CancelButton } from "./CancelButton";
+import { useWallet } from "./Wallet";
 
 interface Props {
   items: MyBooking[];
@@ -20,9 +21,11 @@ export const hhmm = (t: number | string) => new Date(t).toLocaleTimeString("ru-R
 
 export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChanged, say }: Props) {
   useTick(1000);
+  const { refresh } = useWallet();
   const current = items.filter((b) => b.status === "held" || b.status === "paid");
   const done = (message: string) => {
     say(message);
+    refresh();
     onChanged();
   };
   return (
@@ -78,7 +81,7 @@ export function MyBookingsPage({ items, loaded, windowSeconds, isAdmin, onChange
                         <CancelButton filmId={film.id} id={b.id} seatId={b.seat_id} paid={false} label="Отменить" onDone={done} onError={say} />
                       </>
                     )}
-                    {b.status === "paid" && <a className="btn btn--small" href={`#/checkout/${b.id}`}>Открыть билет</a>}
+                    {b.status === "paid" && <a className="btn btn--small" href={`#/checkout/${b.id}`}>Билет и чек</a>}
                     {b.status === "paid" && (until || isAdmin) && (
                       <CancelButton filmId={film.id} id={b.id} seatId={b.seat_id} paid onDone={done} onError={say} />
                     )}

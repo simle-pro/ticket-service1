@@ -1,7 +1,4 @@
 services:
-  payment-service:
-    environment:
-      PAYMENT_URL: ${PAYMENT_URL:?Set PAYMENT_URL to the external gateway URL}
   proxy:
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
     ports: !override

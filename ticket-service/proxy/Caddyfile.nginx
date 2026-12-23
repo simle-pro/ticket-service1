@@ -11,11 +11,7 @@ http://student7.softclub.tj {
 }
 
 http://student8.softclub.tj {
-	route {
-		import guard
-		import payment
-		respond 404
-	}
+	import checkout
 }
 
 # Any other Host (direct IP, typo) gets nothing.

@@ -3,8 +3,5 @@
 # The stack listens only on 127.0.0.1:${HTTP_PORT}; nginx proxies student7/student8 there
 # (deploy/nginx/ticket-service.conf).
 services:
-  payment-service:
-    environment:
-      PAYMENT_URL: ${PAYMENT_URL:?Set PAYMENT_URL to the external gateway URL}
   proxy:
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.nginx", "--adapter", "caddyfile"]

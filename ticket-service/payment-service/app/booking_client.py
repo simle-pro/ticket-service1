@@ -29,6 +29,16 @@ class BookingClient(LoggedClient):
             raise UpstreamUnavailable(f"GET booking: HTTP {resp.status_code}")
         return data
 
+    async def verify_code(self, booking_id: uuid.UUID, code: str) -> int:
+        resp = await self.request(
+            "POST", f"/internal/bookings/{booking_id}/verify-code", json={"code": code}, sensitive=True
+        )
+        if resp.status_code in (403, 404, 409, 429):
+            return resp.status_code
+        if resp.status_code != 200 or json_or_none(resp) != {"result": "verified"}:
+            raise UpstreamUnavailable("Code verification unavailable")
+        return 200
+
     async def confirm(self, booking_id: uuid.UUID, payment_id: uuid.UUID) -> Literal["paid", "refund_required", "not_found"]:
         resp = await self.request(
             "POST", f"/internal/bookings/{booking_id}/confirm", json={"payment_id": str(payment_id)}

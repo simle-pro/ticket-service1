@@ -27,7 +27,7 @@ describe("reservation", () => {
   function Render({ data, offline }: { data: Seat[]; offline: boolean }) {
     const [selected, setSelected] = useState<number | null>(null);
     return <Hall film={getFilm(1)} seats={data} selected={selected} onSelect={setSelected} marks={new Map()} pending={null}
-      onPick={onPick} loggedIn offline={offline} />;
+      onPick={onPick} offline={offline} />;
   }
 
   function render(data = seats, offline = false) {

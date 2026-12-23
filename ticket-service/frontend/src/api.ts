@@ -9,12 +9,45 @@ export interface Seat {
   status: SeatStatus;
 }
 
+export interface Wallet {
+  balance: number;
+  amount: number;
+  currency: string;
+  last4: string;
+  is_demo: boolean;
+}
+
+export interface Receipt {
+  payment_id: string;
+  booking_id: string;
+  amount: number;
+  currency: string;
+  last4: string;
+  paid_at: string;
+}
+
+export interface RaceResult {
+  attempts: number;
+  reserved: number;
+  paid: number;
+  conflicts: number;
+  errors: number;
+  duration_ms: number;
+  winner: number | null;
+  seat_id: number;
+}
+
 export interface Booking {
   id: string;
   film_id?: number;
   seat_id: number;
   status: BookingStatus;
   expires_at: string;
+  payment_code?: string | null;
+  payment_status?: string | null;
+  receipt?: Receipt | null;
+  paid_at?: string | null;
+  created_at?: string;
 }
 
 export class ApiError extends Error {

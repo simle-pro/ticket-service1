@@ -1,6 +1,7 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from secrets import compare_digest
 from uuid import UUID, uuid4
 
 
@@ -16,6 +17,13 @@ class BookingStatus(StrEnum):
     EXPIRED = "expired"
     REFUNDED = "refunded"
     CANCELLED = "cancelled"
+
+
+class CodeCheck(StrEnum):
+    VERIFIED = "verified"
+    INVALID = "invalid"
+    LOCKED = "locked"
+    INACTIVE = "inactive"
 
 
 class Confirmation(StrEnum):
@@ -50,9 +58,20 @@ class Booking:
     refund_payment_id: str | None = None
     cancelled_at: datetime | None = None
     film_id: int = 1
+    requires_code: bool = False
+    payment_code: str | None = field(default=None, repr=False)
+    code_failures: int = 0
+    code_blocked_until: datetime | None = None
 
     @classmethod
-    def hold(cls, seat_id: int, now: datetime, seconds: int, film_id: int = 1) -> "Booking":
+    def hold(
+        cls,
+        seat_id: int,
+        now: datetime,
+        seconds: int,
+        film_id: int = 1,
+        payment_code: str | None = None,
+    ) -> "Booking":
         return cls(
             id=uuid4(),
             seat_id=seat_id,
@@ -61,13 +80,32 @@ class Booking:
             created_at=now,
             expires_at=now + timedelta(seconds=seconds),
             is_active=True,
+            requires_code=payment_code is not None,
+            payment_code=payment_code,
         )
+
+    def _clear_code(self) -> "Booking":
+        return replace(self, payment_code=None, code_failures=0, code_blocked_until=None)
+
+    def verify_code(self, code: str, now: datetime) -> tuple["Booking", CodeCheck]:
+        current = self.expire(now)
+        if current.status != BookingStatus.HELD or current.payment_code is None:
+            return current, CodeCheck.INACTIVE
+        if self.code_blocked_until and self.code_blocked_until > now:
+            return self, CodeCheck.LOCKED
+        if len(code) == 10 and code.isascii() and compare_digest(code, current.payment_code):
+            return replace(self, code_failures=0, code_blocked_until=None), CodeCheck.VERIFIED
+        failures = self.code_failures + 1
+        if failures >= 5:
+            until = now + timedelta(seconds=30)
+            return replace(self, code_failures=0, code_blocked_until=until), CodeCheck.INVALID
+        return replace(self, code_failures=failures, code_blocked_until=None), CodeCheck.INVALID
 
     def expire(self, now: datetime) -> "Booking":
         if not self.is_active:
             return self
         if self.status == BookingStatus.HELD and self.expires_at <= now:
-            return replace(self, status=BookingStatus.EXPIRED, is_active=False)
+            return replace(self._clear_code(), status=BookingStatus.EXPIRED, is_active=False)
         if self.valid_until is not None and self.valid_until <= now:
             return replace(self, is_active=False)
         return self
@@ -81,7 +119,7 @@ class Booking:
         if current.status != BookingStatus.HELD:
             return current, Confirmation.REFUND_REQUIRED
         paid = replace(
-            current,
+            current._clear_code(),
             status=BookingStatus.PAID,
             paid_payment_id=payment_id,
             paid_at=now,
@@ -100,7 +138,10 @@ class Booking:
             return current, CancelOutcome.CANCELLED
         if current.status == BookingStatus.HELD:
             cancelled = replace(
-                current, status=BookingStatus.CANCELLED, is_active=False, cancelled_at=now
+                current._clear_code(),
+                status=BookingStatus.CANCELLED,
+                is_active=False,
+                cancelled_at=now,
             )
             return cancelled, CancelOutcome.CANCELLED
         if current.status == BookingStatus.PAID and current.paid_at is not None:
@@ -123,4 +164,4 @@ class Booking:
     def mark_refunded(self) -> "Booking":
         if self.status == BookingStatus.PAID:
             return self
-        return replace(self, status=BookingStatus.REFUNDED, is_active=False)
+        return replace(self._clear_code(), status=BookingStatus.REFUNDED, is_active=False)

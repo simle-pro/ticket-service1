@@ -11,8 +11,11 @@ import { Header } from "./components/Header";
 import { MyBookingsPage } from "./components/MyBookingsPage";
 import { ProfilePage } from "./components/ProfilePage";
 import { usePoll } from "./hooks";
+import { RacePage } from "./components/RacePage";
+import { WalletProvider } from "./components/Wallet";
+import { cinemaSite } from "./sites";
 import { reserveError } from "./messages";
-import { filmHref, go, loginHref, useRoute } from "./route";
+import { go, loginHref, useRoute } from "./route";
 
 export function App() {
   const route = useRoute();
@@ -21,6 +24,7 @@ export function App() {
   const isAdmin = !ANDROID_APP && user?.role === "admin";
 
   const film = route.page === "hall" ? getFilm(Number(route.param)) : null;
+  const [guestFailed, setGuestFailed] = useState(false);
   const [mine, setMine] = useState<MyBooking[]>([]);
   const [mineLoaded, setMineLoaded] = useState(false);
   const [cancelWindow, setCancelWindow] = useState(1200);
@@ -40,15 +44,24 @@ export function App() {
   useEffect(() => setChoice(null), [route.page, route.param, route.seat]);
 
   useEffect(() => {
-    if (!user && (route.page === "my" || route.page === "profile" || route.page === "admin" || route.page === "checkout")) {
+    if ((!user || user.guest) && route.page === "admin") {
       go(loginHref(window.location.hash || "#/"));
     } else if (user && !isAdmin && route.page === "admin") {
       go("#/");
-    } else if (user && (route.page === "login" || route.page === "register")) {
+    } else if (user && !user.guest && (route.page === "login" || route.page === "register")) {
       go(route.next && route.next.startsWith("#/") ? route.next : "#/");
     }
   }, [user, isAdmin, route.page, route.next]);
 
+  const autoGuest = !user && !["admin", "login", "register"].includes(route.page);
+  usePoll(async () => {
+    try {
+      await auth.guest();
+      setGuestFailed(false);
+    } catch {
+      setGuestFailed(true);
+    }
+  }, 8000, autoGuest);
   usePoll(() => auth.refresh(), 30_000, !!user);
 
   const loadMine = useCallback(async () => {
@@ -90,19 +103,21 @@ export function App() {
   }, [session?.token, say]);
 
   const held = mine.filter((b) => b.status === "held");
-  usePoll(loadMine, held.length > 0 ? 2000 : 5000, !!user);
+  usePoll(loadMine, held.length > 0 ? 2000 : 5000, !!user, session?.token);
 
   const pageClass = route.page === "catalog" ? "catalog-page" : film ? "cinema-page" : "secondary-page";
 
   return (
-    <>
-      <Header route={route} username={user?.username ?? null} isAdmin={isAdmin} held={held} selected={selected} />
+    <WalletProvider>
+      <Header route={route} username={user?.guest ? null : user?.username ?? null} isAdmin={isAdmin} held={held} />
       <main className={pageClass}>
+        {autoGuest && guestFailed && <p className="guest-error" role="alert">Нет связи с сервисом билетов. Пробуем подключиться снова…</p>}
         {route.page === "login" || route.page === "register" ? (
           <AuthPage key={route.page} mode={route.page} next={route.next} />
-        ) : route.page === "checkout" && user && route.param ? (
+        ) : (route.page === "checkout" || route.page === "pay") && user && route.param ? (
           <CheckoutPage
-            key={route.param}
+            key={`${route.param}:${user.id}`}
+            paymentStep={route.page === "pay" && !cinemaSite}
             id={route.param}
             info={mine.find((b) => b.id === route.param)}
             windowSeconds={cancelWindow}
@@ -110,6 +125,8 @@ export function App() {
             onChanged={loadMine}
             say={say}
           />
+        ) : route.page === "race" && user ? (
+          <RacePage />
         ) : route.page === "my" && user ? (
           <MyBookingsPage items={mine} loaded={mineLoaded} windowSeconds={cancelWindow} isAdmin={isAdmin} onChanged={loadMine} say={say} />
         ) : route.page === "profile" && user ? (
@@ -125,13 +142,12 @@ export function App() {
             key={film.id}
             film={film}
             mine={mine}
-            loggedIn={!!user}
             selected={selected}
             onSelect={seat => setChoice({ filmId: film.id, seat })}
             onChanged={loadMine}
             say={say}
           />
-        ) : route.page === "catalog" ? <Catalog /> : null}
+        ) : route.page === "catalog" ? <Catalog /> : autoGuest && !guestFailed ? <p className="hall-empty">Загружаем…</p> : null}
       </main>
 
       <div className="toast-region" aria-live="assertive">
@@ -142,21 +158,20 @@ export function App() {
           </p>
         )}
       </div>
-    </>
+    </WalletProvider>
   );
 }
 
 interface FilmHallProps {
   film: Film;
   mine: MyBooking[];
-  loggedIn: boolean;
   selected: number | null;
   onSelect: (seat: number | null) => void;
   onChanged: () => void;
   say: (text: string) => void;
 }
 
-function FilmHall({ film, mine, loggedIn, selected, onSelect, onChanged, say }: FilmHallProps) {
+function FilmHall({ film, mine, selected, onSelect, onChanged, say }: FilmHallProps) {
   const [seats, setSeats] = useState<Seat[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
@@ -197,19 +212,20 @@ function FilmHall({ film, mine, loggedIn, selected, onSelect, onChanged, say }: 
   }, [mine, seats, film.id]);
 
   async function pick(seatId: number) {
-    if (!loggedIn) {
-      go(loginHref(filmHref(film.id, seatId)));
-      return;
-    }
     if (marks.has(seatId)) {
       const own = mine.find(b => (b.film_id ?? 1) === film.id && b.seat_id === seatId && b.status === "held");
       go(own ? `#/checkout/${own.id}` : "#/my");
       return;
     }
-    const token = auth.get()?.token;
-    if (pending !== null || !token) return;
+    if (pending !== null) return;
     setPending(seatId);
+    let token = auth.get()?.token;
     try {
+      if (!token) {
+        await auth.guest();
+        token = auth.get()?.token;
+        if (!active.current || !token) return;
+      }
       const booking = await me.reserve(seatId, film.id);
       if (token !== auth.get()?.token) return;
       onChanged();
@@ -226,6 +242,6 @@ function FilmHall({ film, mine, loggedIn, selected, onSelect, onChanged, say }: 
 
   return (
     <Hall film={film} seats={seats} marks={marks} pending={pending} onPick={pick} offline={offline}
-      selected={selected} onSelect={onSelect} loggedIn={loggedIn} />
+      selected={selected} onSelect={onSelect} />
   );
 }

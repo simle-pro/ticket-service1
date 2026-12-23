@@ -36,7 +36,10 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_payment_id text;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_booking_status_v2') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'bookings'::regclass AND conname = 'ck_booking_status_v2'
+    ) THEN
         ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_status_check;
         ALTER TABLE bookings DROP CONSTRAINT IF EXISTS ck_booking_activity;
         ALTER TABLE bookings DROP CONSTRAINT IF EXISTS ck_booking_payment;
@@ -74,6 +77,42 @@ BEGIN
         WHERE s.film_id = 1;
     END IF;
 END $$;
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS requires_code boolean NOT NULL DEFAULT false;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_code text;
+-- Keep a detached fingerprint after the code is removed from the booking.
+CREATE TABLE IF NOT EXISTS issued_codes (digest bytea PRIMARY KEY);
+DO $$
+DECLARE
+    old_check text;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'bookings'::regclass AND conname = 'ck_booking_code_v10'
+    ) THEN
+        -- PostgreSQL auto-names a check spanning several columns bookings_check[1..n].
+        FOR old_check IN
+            SELECT conname FROM pg_constraint WHERE conrelid = 'bookings'::regclass
+            AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%payment_code%[0-9]{6}%'
+        LOOP
+            EXECUTE format('ALTER TABLE bookings DROP CONSTRAINT %I', old_check);
+        END LOOP;
+        UPDATE bookings SET payment_code = lpad(payment_code, 10, '0')
+        WHERE payment_code ~ '^[0-9]{6}$';
+        ALTER TABLE bookings ADD CONSTRAINT ck_booking_code_v10 CHECK (
+            payment_code IS NULL OR
+            (status = 'held' AND requires_code AND payment_code ~ '^[0-9]{10}$')
+        );
+        INSERT INTO issued_codes (digest)
+        SELECT sha256(convert_to(payment_code, 'UTF8')) FROM bookings
+        WHERE payment_code IS NOT NULL ON CONFLICT DO NOTHING;
+    END IF;
+END $$;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS code_failures smallint NOT NULL DEFAULT 0
+    CHECK (code_failures BETWEEN 0 AND 4);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS code_blocked_until timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_booking_payment_code
+    ON bookings (payment_code) WHERE payment_code IS NOT NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_per_film_seat
     ON bookings (film_id, seat_id) WHERE is_active;

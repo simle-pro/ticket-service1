@@ -109,7 +109,7 @@ describe("film navigation", () => {
     await act(async () => complete([{ id: 1, status: "sold" }]));
     expect(chair().disabled).toBe(false);
     expect(host.querySelector(".stub-film strong")?.textContent).toBe(getFilm(2).title);
-    expect(host.querySelector(".member-btn")?.getAttribute("href")).toBe(loginHref(filmHref(2, 1)));
+    expect(host.querySelector(".stub-bottom .action-hot")?.textContent).toBe("Забронировать");
     await navigate(filmHref(3));
     expect(chair().getAttribute("aria-pressed")).toBe("false");
     expect(host.querySelector(".stub-film strong")?.textContent).toBe(getFilm(3).title);

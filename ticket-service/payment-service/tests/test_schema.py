@@ -16,13 +16,14 @@ async def test_migration_matches_models(client):
     for name in (
         "uq_payments_active_per_booking",
         "uq_payments_counted_per_booking",
+        "uq_payments_wallet_per_booking",
         "ix_payments_booking_id",
         "ix_payments_status_updated_at",
         "payments_external_payment_id_key",
     ):
         assert name in idx, name
     assert "WHERE" in idx["uq_payments_active_per_booking"]
-    assert set(Base.metadata.tables) == {"payments", "webhook_log", "outgoing_log"}
+    assert set(Base.metadata.tables) == {"payments", "webhook_log", "outgoing_log", "demo_top_ups", "demo_wallets"}
 
 
 async def _insert(conn, booking_id, status, counted=False, ext=None):

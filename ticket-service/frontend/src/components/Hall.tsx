@@ -18,10 +18,9 @@ interface Props {
   selected: number | null;
   onSelect: (id: number | null) => void;
   offline: boolean;
-  loggedIn: boolean;
 }
 
-export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, offline, loggedIn }: Props) {
+export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, offline }: Props) {
   const [preview, setPreview] = useState(false);
   const [lost, setLost] = useState(false);
   const resume = useRef(selected !== null);
@@ -76,7 +75,7 @@ export function Hall({ film, seats, marks, pending, onPick, selected, onSelect, 
             : !offline && <p className="map-message" role="status">Загружаем схему зала…</p>}
           {!!seats?.length && <p className="map-total">Свободно {available} из {seats.length}</p>}
         </div>
-        <Reservation film={film} openView={openView} selected={choice} pending={locked} offline={offline} loggedIn={loggedIn}
+        <Reservation film={film} openView={openView} selected={choice} pending={locked} offline={offline}
           clear={() => select(null)} reserve={() => { if (choice) onPick(choice); }} />
       </section>
       {preview && canPreview && <SeatPreview hall={film.hall} poster={film.poster} seats={seats} selected={choice} onClose={() => setPreview(false)} onSelect={select} />}

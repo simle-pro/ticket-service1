@@ -7,7 +7,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings
-from app.db import ADMIN, User
+from app.db import ADMIN, GUEST, User
 from app.security import LoginLimiter, read_token
 from app.upstream import Upstream
 
@@ -69,6 +69,7 @@ def public_user(u: User) -> dict:
         "id": str(u.id),
         "username": u.username,
         "role": u.role,
+        "guest": u.password_hash == GUEST,
         "blocked": u.blocked,
         "created_at": u.created_at.isoformat().replace("+00:00", "Z") if u.created_at else None,
     }

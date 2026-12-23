@@ -44,7 +44,7 @@ def migrated_db():
 async def clean_tables(migrated_db):
     engine = create_async_engine(TEST_DB)
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY"))
+        await conn.execute(text("TRUNCATE payments, demo_top_ups, demo_wallets, webhook_log, outgoing_log RESTART IDENTITY"))
     await engine.dispose()
     yield
 

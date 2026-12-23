@@ -47,15 +47,22 @@ class LoggedClient:
         await self._client.aclose()
 
     async def request(
-        self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        sensitive: bool = False,
     ) -> httpx.Response:
         """Send a request. Returns the response for any status < 500, raises UpstreamUnavailable otherwise."""
         url = self.base_url + path
         if params:
             url += "?" + str(httpx.QueryParams(params))
+        logged_body = None if sensitive else json
         row_id = None
         if self.log_before_request:
-            row_id = await outlog.outgoing_start(self._sm, self.target, method, url, json)
+            row_id = await outlog.outgoing_start(self._sm, self.target, method, url, logged_body)
         started_at, started = utcnow(), time.monotonic()
         resp: httpx.Response | None = None
         error: str | None = None
@@ -63,10 +70,10 @@ class LoggedClient:
             async with asyncio.timeout(self.total_timeout):
                 resp = await self._client.request(method, path, json=json, params=params)
         except (httpx.HTTPError, OSError, TimeoutError) as exc:  # timeouts, refused connections, protocol errors
-            error = f"{type(exc).__name__}: {exc}"[:1000]
+            error = type(exc).__name__ if sensitive else f"{type(exc).__name__}: {exc}"[:1000]
         duration_ms = int((time.monotonic() - started) * 1000)
         status = resp.status_code if resp is not None else None
-        body = resp.text if resp is not None else None
+        body = resp.text if resp is not None and not sensitive else None
         if self.log_before_request:
             await outlog.outgoing_finish(
                 self._sm, row_id, status=status, response_body=body, error=error, duration_ms=duration_ms
@@ -74,7 +81,7 @@ class LoggedClient:
         else:
             self._batch_log.put(
                 outlog.outgoing_row(
-                    target=self.target, method=method, url=url, body=json, started_at=started_at,
+                    target=self.target, method=method, url=url, body=logged_body, started_at=started_at,
                     status=status, response_body=body, error=error, duration_ms=duration_ms, finished_at=utcnow(),
                 )
             )

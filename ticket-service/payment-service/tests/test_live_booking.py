@@ -173,3 +173,65 @@ async def test_expiry_then_succeeded_webhook_refunds(client, gateway, svc):
     assert gateway.refund_calls == [p.external_payment_id]
     assert (await public_get(b["id"]))["status"] == "refunded"
     assert (await client.post(f"/bookings/{b['id']}/pay")).status_code == 409
+
+
+async def test_checkout_code_is_required_before_charging(client, gateway, svc):
+    await reset()
+    async with httpx.AsyncClient(base_url=LIVE, timeout=30) as booking:
+        res = await booking.post("/internal/bookings", headers=H, json={"seat_id": 9, "film_id": 2})
+    assert res.status_code == 201
+    ticket = res.json()
+    code = ticket["payment_code"]
+    assert re.fullmatch(r"[0-9]{10}", code)
+    bid = uuid.UUID(ticket["id"])
+    public = await public_get(str(bid))
+    assert public["status"] == "held" and "payment_code" not in public
+    assert (await svc.booking.get_booking(bid))["requires_code"] is True
+    url = f"/bookings/{bid}/pay"
+    assert (await client.post(url, json={"code": code})).status_code == 401
+    wrong = f"{(int(code) + 1) % 10_000_000_000:010}"
+    assert (await client.post(url, headers=H, json={"code": wrong})).status_code == 403
+    assert gateway.create_calls == 0
+    gateway.auto_status = "succeeded"
+    assert (await client.post(url, headers=H, json={"code": code})).status_code == 202
+    assert (await public_get(str(bid)))["status"] == "paid"
+    assert (await client.post(url, headers=H, json={"code": code})).status_code == 409
+    assert gateway.create_calls == 1
+    [payment] = await payments(svc, bid)
+    assert payment.counted and not payment.is_demo
+
+
+async def test_300_buyers_one_seat_one_demo_debit(client, svc, gateway):
+    """Independent guest IDs contend for one actual seat in an isolated integration stack."""
+    await reset()
+    svc.settings.payment_demo = True
+    buyers = 300
+    ready = asyncio.Barrier(buyers)
+    async with httpx.AsyncClient(
+        base_url=LIVE, headers=H, timeout=30, limits=httpx.Limits(max_connections=buyers)
+    ) as hall:
+        async def buy(user_id):
+            await ready.wait()
+            response = await hall.post("/internal/bookings", json={"seat_id": 12, "film_id": 2})
+            if response.status_code == 409:
+                return None
+            assert response.status_code == 201, response.text
+            ticket = response.json()
+            pay = await client.post(
+                f"/bookings/{ticket['id']}/pay",
+                headers=H, json={"code": ticket["payment_code"], "user_id": str(user_id)},
+            )
+            assert pay.status_code == 202, pay.text
+            return user_id, ticket["id"]
+
+        results = await asyncio.gather(*(buy(uuid.uuid4()) for _ in range(buyers)))
+
+    assert results.count(None) == buyers - 1
+    [(winner, booking_id)] = [result for result in results if result is not None]
+    assert (await public_get(booking_id))["status"] == "paid"
+    [payment] = await payments(svc)
+    assert payment.counted and payment.wallet_id == winner and payment.amount == 100
+    assert (await client.get(f"/internal/wallets/{winner}", headers=H)).json()["balance"] == 400
+    receipt = (await client.get(f"/internal/bookings/{booking_id}/payment-status", headers=H)).json()["receipt"]
+    assert receipt["payment_id"] == str(payment.id) and receipt["amount"] == 100
+    assert gateway.create_calls == 0

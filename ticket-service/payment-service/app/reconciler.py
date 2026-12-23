@@ -44,6 +44,8 @@ def _older_than(column, seconds: float):
 
 
 async def _stale_active(svc: Services) -> list[Payment]:
+    if svc.settings.demo_enabled:
+        return []  # Demo debits are committed directly as succeeded.
     async with svc.sm() as s:
         rows = await s.scalars(
             select(Payment)
@@ -73,6 +75,7 @@ async def _unfinished(svc: Services) -> list[uuid.UUID]:
         rows = await s.scalars(
             select(Payment.id)
             .where(
+                Payment.is_demo if svc.settings.demo_enabled else True,
                 or_(
                     and_(Payment.status == SUCCEEDED, Payment.counted.is_(False)),
                     and_(Payment.status == REFUNDED, Payment.booking_marked_refunded.is_(False)),
@@ -87,6 +90,8 @@ async def _unfinished(svc: Services) -> list[uuid.UUID]:
 
 async def _watched_failed_bookings(svc: Services) -> list[uuid.UUID]:
     """Bookings with recent 'failed' payments that have an external id: a late success must not be lost."""
+    if svc.settings.demo_enabled:
+        return []
     async with svc.sm() as s:
         rows = await s.scalars(
             select(Payment.booking_id)

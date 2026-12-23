@@ -1,9 +1,12 @@
 from dataclasses import dataclass
+from secrets import randbelow
 from uuid import UUID
 
 from app.application.errors import NotFound, SeatBusy
 from app.application.ports import BookingRepository, PaymentGateway, Transactions
-from app.domain.models import Booking, CancelOutcome, Confirmation, Seat, SeatStatus
+from app.domain.models import Booking, CancelOutcome, CodeCheck, Confirmation, Seat, SeatStatus
+
+CHECKOUT_HOLD_SECONDS = 600
 
 
 async def _locked_booking(repo: BookingRepository, booking_id: UUID) -> Booking:
@@ -34,7 +37,9 @@ class BookingService:
             await repo.release_due()
             return await repo.list_seats(film_id)
 
-    async def reserve(self, seat_id: int, film_id: int = 1) -> Booking:
+    async def reserve(self, seat_id: int, film_id: int = 1, *, checkout: bool = False) -> Booking:
+        if not 1 <= seat_id <= 2_147_483_647:
+            raise NotFound("Seat not found")
         async with self.transaction() as repo:
             seat = await repo.lock_seat(seat_id, film_id)
             if seat is None:
@@ -48,11 +53,22 @@ class BookingService:
                     raise SeatBusy
                 await _apply_change(repo, previous, released)
 
-            seconds = await repo.hold_seconds()
-            booking = Booking.hold(seat_id, await repo.now(), seconds, film_id)
-            await repo.add(booking)
-            await repo.set_seat_status(seat_id, film_id, SeatStatus.HELD)
-            return booking
+            seconds = CHECKOUT_HOLD_SECONDS if checkout else await repo.hold_seconds()
+            now = await repo.now()
+            for _ in range(16):
+                code = f"{randbelow(10_000_000_000):010d}" if checkout else None
+                booking = Booking.hold(seat_id, now, seconds, film_id, code)
+                if await repo.try_add(booking):
+                    await repo.set_seat_status(seat_id, film_id, SeatStatus.HELD)
+                    return booking
+            raise SeatBusy
+
+    async def verify_code(self, booking_id: UUID, code: str) -> CodeCheck:
+        async with self.transaction() as repo:
+            booking = await _locked_booking(repo, booking_id)
+            updated, result = booking.verify_code(code, await repo.now())
+            await _apply_change(repo, booking, updated)
+            return result
 
     async def get(self, booking_id: UUID) -> Booking:
         async with self.transaction() as repo:

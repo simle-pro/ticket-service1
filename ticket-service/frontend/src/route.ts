@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { FILMS } from "./cinema";
 
 export interface Route {
-  page: "catalog" | "hall" | "login" | "register" | "checkout" | "my" | "profile" | "admin";
+  page: "catalog" | "hall" | "login" | "register" | "checkout" | "pay" | "race" | "my" | "profile" | "admin";
   param: string | null;
   next: string | null;
   seat?: number;
@@ -26,9 +26,11 @@ export function parseRoute(hash: string): Route {
     }
     case "login":
     case "register":
+    case "race":
     case "my":
     case "profile":
       return { page, param: null, next };
+    case "pay":
     case "checkout":
       return { page, param: parts[1] ?? null, next: null };
     case "admin":
@@ -70,18 +72,18 @@ const PAYING = "partner.paying.v1";
 export const paying = {
   get(id: string): number | undefined {
     try {
-      return (JSON.parse(localStorage.getItem(PAYING) ?? "{}") as Record<string, number>)[id];
+      return (JSON.parse(sessionStorage.getItem(PAYING) ?? "{}") as Record<string, number>)[id];
     } catch {
       return undefined;
     }
   },
   mark(id: string): void {
     try {
-      const all = JSON.parse(localStorage.getItem(PAYING) ?? "{}") as Record<string, number>;
+      const all = JSON.parse(sessionStorage.getItem(PAYING) ?? "{}") as Record<string, number>;
       if (all[id] === undefined) all[id] = Date.now();
       // keep only the last day
       for (const [k, t] of Object.entries(all)) if (Date.now() - t > 86_400_000) delete all[k];
-      localStorage.setItem(PAYING, JSON.stringify(all));
+      sessionStorage.setItem(PAYING, JSON.stringify(all));
     } catch {
       // ignore
     }

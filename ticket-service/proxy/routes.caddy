@@ -3,6 +3,8 @@
 		-Server
 		X-Content-Type-Options nosniff
 		Cache-Control no-store
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
 	}
 	@ambiguous expression `{http.request.orig_uri}.matches("^[^?]*(%|[.][.]|//)")`
 	respond @ambiguous 404
@@ -33,7 +35,13 @@
 		}
 		reverse_proxy @write booking-service:8000
 
-		# accounts, buying as a signed-in user, admin (auth-service)
+		# On the deployed site, only the payment host exchanges grants and takes payments.
+		@checkoutOnly {
+			host student7.softclub.tj
+			path /api/auth/exchange /api/bookings/*/pay
+		}
+		respond @checkoutOnly 404
+
 		@api path /api/*
 		reverse_proxy @api auth-service:8000
 
@@ -43,6 +51,22 @@
 		}
 		reverse_proxy @front frontend:80
 
+		respond 404
+	}
+}
+
+
+(checkout) {
+	route {
+		import guard
+		import payment
+		@checkoutAPI path_regexp checkoutAPI ^/api/(auth/exchange|bookings/[a-fA-F0-9-]{36}(/pay)?|wallet(/top-up)?)$
+		reverse_proxy @checkoutAPI auth-service:8000
+		@front {
+			method GET HEAD
+			path / /favicon.svg /assets/*
+		}
+		reverse_proxy @front frontend:80
 		respond 404
 	}
 }

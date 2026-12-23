@@ -37,7 +37,7 @@ class FakeHall:
                 return httpx.Response(self.reset_status, json={"detail": "retry"})
             self.reset(json.loads(request.content)["seats"])
             return httpx.Response(200, json={"status": "ok"})
-        if path == "/bookings" and method == "POST":
+        if path in ("/bookings", "/internal/bookings") and method == "POST":
             payload = json.loads(request.content)
             seat = payload["seat_id"]
             film = payload.get("film_id", 1)
@@ -51,6 +51,8 @@ class FakeHall:
             if film != 1:
                 b["film_id"] = film
             self.bookings[b["id"]] = b
+            if internal:
+                return httpx.Response(201, json={**b, "payment_code": "1234567890"})
             return httpx.Response(201, json=b)
         if path == "/internal/bookings":
             items = [{**b, "created_at": "2027-01-01T00:00:00Z", "paid_payment_id": None, "paid_at": None, "valid_until": None}
@@ -80,7 +82,7 @@ class FakeHall:
             if b is None:
                 return httpx.Response(404, json={"detail": "Booking not found"})
             x = self.extra.get(bid, {})
-            return httpx.Response(200, json={**b, "created_at": "2027-01-01T00:00:00Z", "paid_at": x.get("paid_at"),
+            return httpx.Response(200, json={**b, "payment_code": "1234567890", "created_at": "2027-01-01T00:00:00Z", "paid_at": x.get("paid_at"),
                                              "cancelled_at": None, "refund_payment_id": x.get("refund_payment_id")})
         for prefix in ("/internal/bookings/", "/bookings/"):
             if path.startswith(prefix):
@@ -100,6 +102,12 @@ class FakePayments:
         path = request.url.path
         if self.down:
             raise httpx.ConnectError("down", request=request)
+        if (path.startswith("/internal/") or path.endswith("/pay")) and request.headers.get("x-team-token") != TOKEN:
+            return httpx.Response(401)
+        if path.startswith("/internal/bookings/") and path.endswith("/payment-status"):
+            return httpx.Response(200, json={"payment_status": None, "receipt": None})
+        if path.startswith("/internal/wallets/"):
+            return httpx.Response(200, json={"user_id": path.split("/")[3], "balance": 500})
         if path.startswith("/internal/bookings/") and path.endswith("/refund"):
             bid = path.split("/")[3]
             pid = json.loads(request.content)["payment_id"]
@@ -118,6 +126,8 @@ class FakePayments:
             b = self.hall.bookings.get(bid)
             if b is None:
                 return httpx.Response(404, json={"detail": "booking not found"})
+            if json.loads(request.content)["code"] != "1234567890":
+                return httpx.Response(403, json={"detail": "Неверный код оплаты"})
             if bid not in self.pays:
                 self.pays.append(bid)
             return httpx.Response(202, json=b)

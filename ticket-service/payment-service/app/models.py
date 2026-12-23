@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -33,6 +34,27 @@ class Base(DeclarativeBase):
     pass
 
 
+class DemoWallet(Base):
+    __tablename__ = "demo_wallets"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    last4: Mapped[str] = mapped_column(String(4), nullable=False)
+    balance: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("500"))
+
+    __table_args__ = (CheckConstraint("balance >= 0", name="ck_demo_wallet_balance"),)
+
+
+class DemoTopUp(Base):
+    __tablename__ = "demo_top_ups"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("demo_wallets.user_id"), primary_key=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (CheckConstraint("amount BETWEEN 1 AND 10000", name="ck_demo_top_up_amount"),)
+
+
 class Payment(Base):
     __tablename__ = "payments"
 
@@ -40,6 +62,9 @@ class Payment(Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     external_payment_id: Mapped[str | None] = mapped_column(String(128), unique=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=CREATING)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    wallet_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("demo_wallets.user_id"))
+    amount: Mapped[int | None] = mapped_column(Integer)
     # money of this payment is counted for the booking (booking-service confirmed it as paid)
     counted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     # succeeded, but booking-service answered refund_required: money must be returned
@@ -59,6 +84,14 @@ class Payment(Base):
         ),
         CheckConstraint("NOT counted OR status = 'succeeded'", name="ck_payments_counted_succeeded"),
         CheckConstraint("NOT (counted AND needs_refund)", name="ck_payments_counted_xor_refund"),
+        CheckConstraint(
+            "wallet_id IS NULL OR (is_demo AND amount IS NOT NULL AND amount > 0)",
+            name="ck_payments_wallet_amount",
+        ),
+        Index(
+            "uq_payments_wallet_per_booking", "booking_id", unique=True,
+            postgresql_where=text("wallet_id IS NOT NULL"),
+        ),
         # Rule 4: at most one payment in progress per booking -> a second /pay cannot charge again
         Index(
             "uq_payments_active_per_booking",

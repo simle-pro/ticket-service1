@@ -7,18 +7,23 @@ from fastapi.responses import JSONResponse
 
 from app.api.schemas import (
     AdminBookingOut,
+    BookingDetailsOut,
     BookingOut,
     CancelBody,
     CancelOut,
+    CheckoutOut,
     ConfirmationOut,
+    InternalBookingOut,
     PaymentBody,
     ReserveBody,
     ResetBody,
     SeatOut,
+    VerifyCodeBody,
 )
 from app.application.errors import NotFound
 from app.application.service import BookingService
-from app.domain.models import Booking, CancelOutcome, Seat
+from app.domain.models import Booking, CancelOutcome, CodeCheck, Seat
+from app.infrastructure.race import RaceBusy, RaceResult, run_race
 
 
 def require_team_token(
@@ -60,9 +65,12 @@ async def seats(service: Service, film_id: Annotated[int, Query(ge=1, le=4)] = 1
 
 @public.post("/bookings", status_code=201, response_model=BookingOut)
 async def reserve(body: ReserveBody, service: Service) -> Booking:
-    if not 1 <= body.seat_id <= 2_147_483_647:
-        raise NotFound("Seat not found")
     return await service.reserve(body.seat_id, body.film_id)
+
+
+@protected.post("/internal/bookings", status_code=201, response_model=CheckoutOut)
+async def reserve_for_checkout(body: ReserveBody, service: Service) -> Booking:
+    return await service.reserve(body.seat_id, body.film_id, checkout=True)
 
 
 @protected.get("/internal/bookings", response_model=list[AdminBookingOut])
@@ -73,9 +81,35 @@ async def recent_bookings(
 
 
 @public.get("/bookings/{booking_id}", response_model=BookingOut)
-@protected.get("/internal/bookings/{booking_id}", response_model=BookingOut)
+@protected.get("/internal/bookings/{booking_id}", response_model=InternalBookingOut)
 async def get_booking(booking_id: BookingId, service: Service) -> Booking:
     return await service.get(booking_id)
+
+
+@protected.post("/internal/bookings/{booking_id}/verify-code")
+async def verify_code(
+    booking_id: BookingId, body: VerifyCodeBody, service: Service
+) -> dict[str, str]:
+    result = await service.verify_code(booking_id, body.code)
+    if result is CodeCheck.INACTIVE:
+        raise HTTPException(409, "Booking is not awaiting a code")
+    if result is CodeCheck.LOCKED:
+        raise HTTPException(429, "Too many attempts. Try again in 30 seconds")
+    if result is CodeCheck.INVALID:
+        raise HTTPException(403, "Invalid payment code")
+    return {"result": result.value}
+
+
+@protected.post("/internal/race")
+async def race(request: Request, service: Service) -> RaceResult:
+    try:
+        return await run_race(request.app.state.race_pool, service)
+    except RaceBusy as exc:
+        raise HTTPException(
+            429, "Повторите проверку через 10 секунд", headers={"Retry-After": "10"}
+        ) from exc
+    except TimeoutError as exc:
+        raise HTTPException(503, "Проверка не завершилась за 10 секунд") from exc
 
 
 @protected.post("/test/reset")
@@ -97,7 +131,7 @@ async def mark_refunded(
     return {"status": "ok"}
 
 
-@protected.get("/internal/bookings/{booking_id}/details", response_model=AdminBookingOut)
+@protected.get("/internal/bookings/{booking_id}/details", response_model=BookingDetailsOut)
 async def booking_details(booking_id: BookingId, service: Service) -> Booking:
     return await service.get(booking_id)
 

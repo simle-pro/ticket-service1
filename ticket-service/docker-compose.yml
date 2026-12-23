@@ -52,6 +52,7 @@ services:
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Missing PAYMENT_DATABASE_URL}
       DATABASE_URL: ${PAYMENT_DATABASE_URL}
       BOOKING_SERVICE_URL: ${BOOKING_SERVICE_URL:?Missing BOOKING_SERVICE_URL}
+      PAYMENT_DEMO: ${PAYMENT_DEMO:-true}
       PAYMENT_URL: ${PAYMENT_URL:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
       PAYMENT_AMOUNT: ${PAYMENT_AMOUNT:-100}
@@ -90,7 +91,7 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_PAYMENTS_ENABLED: "${PAYMENT_URL:+true}"
+        VITE_PAYMENTS_ENABLED: "true"
     restart: unless-stopped
     networks: [api]
 

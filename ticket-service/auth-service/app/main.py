@@ -9,6 +9,7 @@ from sqlalchemy import select, text
 
 from app import __version__
 from app.cancel import retry_forever
+from app.checkout import router as checkout_router
 from app.config import Settings
 from app.db import ADMIN, User, init_schema, make_engine, make_sessionmaker
 from app.deps import Services
@@ -71,6 +72,7 @@ def create_app(
 
     app = FastAPI(title="auth-service", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(auth_router)
+    app.include_router(checkout_router)
     app.include_router(bookings_router)
     app.include_router(admin_router)
 

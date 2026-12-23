@@ -6,15 +6,14 @@ interface Props {
   selected: number | null;
   pending: boolean;
   offline: boolean;
-  loggedIn: boolean;
   openView: (() => void) | null;
   clear: () => void;
   reserve: () => void;
 }
 
-export function Reservation({ film, selected, pending, loggedIn, offline, openView, clear, reserve }: Props) {
+export function Reservation({ film, selected, pending, offline, openView, clear, reserve }: Props) {
   const show = nextShow(undefined, film.time);
-  const action = pending ? "Бронируем…" : selected && !loggedIn ? "Войти и забронировать" : "Забронировать";
+  const action = pending ? "Бронируем…" : "Забронировать";
   const disabled = !selected || pending || offline;
   return (
     <aside className="reservation" aria-label="Ваш билет">
@@ -42,7 +41,7 @@ export function Reservation({ film, selected, pending, loggedIn, offline, openVi
       </div>
       {selected && <div className="mobile-reserve">
         <div><strong>{seatLabel(selected)}</strong><span>{PRICE}</span></div>
-        <button type="button" className="action-hot" disabled={disabled} onClick={reserve}>{pending ? "Бронируем…" : loggedIn ? "Забронировать" : "Войти и продолжить"}</button>
+        <button type="button" className="action-hot" disabled={disabled} onClick={reserve}>{pending ? "Бронируем…" : "Забронировать"}</button>
       </div>}
     </aside>
   );

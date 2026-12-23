@@ -13,7 +13,7 @@ async def test_overview_bookings_payments(client, hall):
     admin = await login(client, *ADMIN)
     mine = (await client.post("/api/bookings", json={"seat_id": 2}, headers=alice)).json()["id"]
     hall(__import__("httpx").Request("POST", "http://x/bookings", json={"seat_id": 5}))  # booked through the public API
-    await client.post(f"/api/bookings/{mine}/pay", headers=alice)
+    await client.post(f"/api/bookings/{mine}/pay", json={"code": "1234567890"}, headers=alice)
 
     ov = (await client.get("/api/admin/overview", headers=admin)).json()
     assert ov["seats"] == {"total": 10, "free": 8, "held": 2, "sold": 0}

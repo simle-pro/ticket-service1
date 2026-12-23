@@ -15,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db import set_lock_timeout
 from app.gateway import SUCCEEDED as GW_SUCCEEDED
-from app.models import REFUNDED, SUCCEEDED, Payment
+from app.models import CREATING, PROCESSING, REFUNDED, SUCCEEDED, DemoWallet, Payment
 from app.processing import advance
 from app.security import token_ok
 from app.services import Services
@@ -34,7 +34,7 @@ async def reset(request: Request) -> JSONResponse:
             async with svc.sm() as s, s.begin():
                 # TRUNCATE needs an exclusive lock; never wait forever behind a payment being processed
                 await set_lock_timeout(s, 5000)
-                await s.execute(text("TRUNCATE payments, webhook_log, outgoing_log RESTART IDENTITY"))
+                await s.execute(text("TRUNCATE payments, demo_top_ups, demo_wallets, webhook_log, outgoing_log RESTART IDENTITY"))
             return JSONResponse(status_code=200, content={"status": "ok"})
         except DBAPIError:
             log.warning("reset attempt %s could not get the lock", attempt + 1)
@@ -71,6 +71,7 @@ async def list_payments(
                     "booking_id": str(p.booking_id),
                     "external_payment_id": p.external_payment_id,
                     "status": p.status,
+                    "is_demo": p.is_demo,
                     "counted": p.counted,
                     "needs_refund": p.needs_refund,
                     "booking_marked_refunded": p.booking_marked_refunded,
@@ -81,6 +82,42 @@ async def list_payments(
             ]
         },
     )
+
+
+@router.get("/bookings/{booking_id}/payment-status")
+async def payment_status(booking_id: uuid.UUID, request: Request) -> JSONResponse:
+    svc: Services = request.app.state.svc
+    if not token_ok(svc.settings.team_token, request.headers.get("x-team-token")):
+        return JSONResponse(status_code=401, content={"detail": "invalid token"})
+    query = (
+        select(Payment, DemoWallet.last4)
+        .outerjoin(DemoWallet, DemoWallet.user_id == Payment.wallet_id)
+        .where(Payment.booking_id == booking_id)
+        .order_by(Payment.counted.desc(), Payment.created_at.desc(), Payment.id.desc())
+        .limit(1)
+    )
+    try:
+        async with svc.sm() as session:
+            row = (await session.execute(query)).first()
+    except DBAPIError:
+        return JSONResponse(status_code=503, content={"detail": "database unavailable, retry"})
+    if row is None:
+        return JSONResponse(content={"payment_status": None, "is_demo": svc.settings.demo_enabled, "receipt": None})
+    payment, last4 = row
+    status = payment.status
+    if status == CREATING or (status == SUCCEEDED and not payment.counted):
+        status = PROCESSING
+    receipt = None
+    if payment.counted and payment.wallet_id is not None:
+        receipt = {
+            "payment_id": str(payment.id),
+            "booking_id": str(payment.booking_id),
+            "amount": payment.amount,
+            "currency": "TJS",
+            "last4": last4,
+            "paid_at": payment.created_at.isoformat().replace("+00:00", "Z"),
+        }
+    return JSONResponse(content={"payment_status": status, "is_demo": payment.is_demo, "receipt": receipt})
 
 
 @router.post("/bookings/{booking_id}/refund")

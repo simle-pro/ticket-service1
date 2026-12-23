@@ -5,12 +5,13 @@ import asyncio
 import logging
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from app.cancel import cancel_booking
+from app.checkout import Buyer
 from app.db import ADMIN, User, UserBooking
 from app.deps import CurrentUser, Services, Svc, parse_uuid
 from app.upstream import UpstreamDown, body_of
@@ -34,7 +35,8 @@ async def _check_owner(svc: Services, user: User, booking_id: uuid.UUID) -> int 
 
 @router.post("/bookings")
 async def reserve(body: SeatBody, user: CurrentUser, svc: Svc) -> JSONResponse:
-    resp = await svc.booking.request("POST", "/bookings", json=body.model_dump())
+    resp = await svc.booking.request("POST", "/internal/bookings", headers={"X-Team-Token": svc.settings.team_token},
+                                     json=body.model_dump())
     data = body_of(resp)
     if resp.status_code == 201 and isinstance(data, dict) and "id" in data:
         data.setdefault("film_id", 1)
@@ -47,30 +49,54 @@ async def reserve(body: SeatBody, user: CurrentUser, svc: Svc) -> JSONResponse:
                     film_id=data["film_id"],
                 ))
         except Exception:
-            # the seat is held anyway; the user still gets the booking and can pay from this answer
+            # Do not issue an unowned code. Release the seat, or let the hold expire if offline.
             log.exception("could not save the owner of booking %s", data.get("id"))
+            await svc.booking.request("POST", f"/internal/bookings/{data['id']}/cancel",
+                                      headers={"X-Team-Token": svc.settings.team_token}, json={"window_seconds": None})
+            raise HTTPException(503, "Не удалось сохранить бронь. Попробуйте ещё раз") from None
     return JSONResponse(status_code=resp.status_code, content=data)
 
 
 @router.get("/bookings/{booking_id}")
-async def get_booking(booking_id: str, user: CurrentUser, svc: Svc) -> JSONResponse:
+async def get_booking(booking_id: str, request: Request, user: Buyer, svc: Svc) -> JSONResponse:
     bid = parse_uuid(booking_id)
-    await _check_owner(svc, user, bid)
-    resp = await svc.booking.request("GET", f"/bookings/{bid}")
-    data = body_of(resp)
-    if resp.status_code == 200 and isinstance(data, dict):
-        data.setdefault("film_id", 1)
-    return JSONResponse(status_code=resp.status_code, content=data)
+    async with svc.sm() as s:
+        link = await s.get(UserBooking, bid)
+    owner = link is not None and link.user_id == user.id
+    if not owner and user.role != ADMIN:
+        raise HTTPException(404, "Бронь не найдена")
+    headers = {"X-Team-Token": svc.settings.team_token}
+    resp = await svc.booking.request("GET", f"/internal/bookings/{bid}/details", headers=headers)
+    d = body_of(resp)
+    if resp.status_code != 200:
+        return JSONResponse(status_code=resp.status_code, content=d)
+    data = {key: d.get(key) for key in ("id", "seat_id", "status", "expires_at", "paid_at", "created_at", "valid_until")}
+    data["film_id"] = d.get("film_id", 1)
+    if owner and not request.state.checkout and d.get("status") == "held":
+        data["payment_code"] = d.get("payment_code")
+    result = await svc.payment.json("GET", f"/internal/bookings/{bid}/payment-status", headers=headers)
+    data.update(payment_status=result.get("payment_status"), receipt=result.get("receipt") if owner else None)
+    return JSONResponse(content=data)
+
+
+class PayBody(BaseModel):
+    code: str = Field(default="", max_length=32, repr=False)
 
 
 @router.post("/bookings/{booking_id}/pay")
-async def pay(booking_id: str, user: CurrentUser, svc: Svc) -> JSONResponse:
+async def pay(booking_id: str, user: Buyer, svc: Svc, body: PayBody | None = None) -> JSONResponse:
     bid = parse_uuid(booking_id)
-    film_id = await _check_owner(svc, user, bid)
-    resp = await svc.payment.request("POST", f"/bookings/{bid}/pay")
+    async with svc.sm() as s:
+        link = await s.get(UserBooking, bid)
+    if link is None or link.user_id != user.id:
+        raise HTTPException(404, "Бронь не найдена")
+    resp = await svc.payment.request(
+        "POST", f"/bookings/{bid}/pay", headers={"X-Team-Token": svc.settings.team_token},
+        json={"code": body.code if body else "", "user_id": str(user.id)},
+    )
     data = body_of(resp)
-    if resp.status_code == 202 and isinstance(data, dict) and film_id is not None:
-        data["film_id"] = film_id
+    if resp.status_code == 202 and isinstance(data, dict):
+        data["film_id"] = link.film_id
     return JSONResponse(status_code=resp.status_code, content=data)
 
 

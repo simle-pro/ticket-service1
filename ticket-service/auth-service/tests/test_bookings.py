@@ -13,7 +13,7 @@ async def test_reserve_pay_and_my_bookings(client, hall, pay):
     assert (await client.post("/api/bookings", json={"seat_id": 3}, headers=me)).status_code == 409
     assert (await client.post("/api/bookings", json={"seat_id": 99}, headers=me)).status_code == 404
     assert (await client.get(f"/api/bookings/{bid}", headers=me)).json()["status"] == "held"
-    assert (await client.post(f"/api/bookings/{bid}/pay", headers=me)).status_code == 202
+    assert (await client.post(f"/api/bookings/{bid}/pay", json={"code": "1234567890"}, headers=me)).status_code == 202
     assert pay.pays == [bid]
     mine = (await client.get("/api/me/bookings", headers=me)).json()["bookings"]
     assert [b["id"] for b in mine] == [bid] and mine[0]["created_at"].endswith("Z")
@@ -24,12 +24,12 @@ async def test_strangers_cannot_touch_my_booking(client, pay):
     bob = await signup(client, "bob")
     bid = (await client.post("/api/bookings", json={"seat_id": 1}, headers=alice)).json()["id"]
     assert (await client.get(f"/api/bookings/{bid}", headers=bob)).status_code == 404
-    assert (await client.post(f"/api/bookings/{bid}/pay", headers=bob)).status_code == 404
+    assert (await client.post(f"/api/bookings/{bid}/pay", json={"code": "1234567890"}, headers=bob)).status_code == 404
     assert (await client.get("/api/me/bookings", headers=bob)).json()["bookings"] == []
-    assert (await client.post("/api/bookings/not-a-uuid/pay", headers=bob)).status_code == 404
+    assert (await client.post("/api/bookings/not-a-uuid/pay", json={"code": "1234567890"}, headers=bob)).status_code == 404
     assert pay.pays == []
-    admin = await login(client, *ADMIN)  # the admin can do everything
-    assert (await client.post(f"/api/bookings/{bid}/pay", headers=admin)).status_code == 202
+    admin = await login(client, *ADMIN)  # even admins cannot charge another buyer
+    assert (await client.post(f"/api/bookings/{bid}/pay", json={"code": "1234567890"}, headers=admin)).status_code == 404
 
 
 async def test_hall_reset_drops_old_bookings(client, hall):
@@ -56,7 +56,7 @@ async def test_film_selection_survives_account_and_admin_workflows(client):
     bid = second.json()["id"]
     detail = await client.get(f"/api/bookings/{bid}", headers=buyer)
     assert detail.json()["film_id"] == 4
-    paid = await client.post(f"/api/bookings/{bid}/pay", headers=buyer)
+    paid = await client.post(f"/api/bookings/{bid}/pay", json={"code": "1234567890"}, headers=buyer)
     assert paid.status_code == 202 and paid.json()["film_id"] == 4
     for url, headers in [("/api/me/bookings", buyer), ("/api/admin/bookings", admin)]:
         items = (await client.get(url, headers=headers)).json()["bookings"]

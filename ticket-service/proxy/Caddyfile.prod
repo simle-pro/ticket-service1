@@ -5,9 +5,5 @@ student7.softclub.tj {
 }
 
 student8.softclub.tj {
-	route {
-		import guard
-		import payment
-		respond 404
-	}
+	import checkout
 }
